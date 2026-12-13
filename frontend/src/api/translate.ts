@@ -13,7 +13,7 @@ export interface WordLookupResponse {
   phonetic: string;
   pos: string;
   meaning: string;
-  source: 'ecdict' | 'builtin' | 'llm' | 'fallback';
+  source: 'ecdict' | 'builtin' | 'cache' | 'llm' | 'fallback';
   note: string | null;
 }
 

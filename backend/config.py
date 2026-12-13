@@ -8,6 +8,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from backend.services.settings_store import get_llm_overrides
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUILTIN_DICT_PATH = Path(__file__).resolve().parent / "data" / "builtin_dict.json"
 DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
@@ -57,15 +59,28 @@ class Settings:
     cors_origins: list[str]
 
 
+def _pick_setting(override: str | None, env_key: str, default: str) -> str:
+    if override is not None and override.strip():
+        return override.strip()
+    return os.getenv(env_key, default)
+
+
 def get_settings() -> Settings:
-    """Build a fresh Settings instance from the current environment."""
+    """Build a fresh Settings instance from the current environment and SQLite overrides."""
     data_dir = _resolve_data_dir(os.getenv("INKPANE_DATA_DIR"))
+    db_path = data_dir / "app.db"
+    overrides, _ = get_llm_overrides(db_path)
+
     return Settings(
-        llm_api_key=os.getenv("LLM_API_KEY", ""),
-        llm_base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
-        llm_model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
+        llm_api_key=_pick_setting(overrides.get("llm_api_key"), "LLM_API_KEY", ""),
+        llm_base_url=_pick_setting(
+            overrides.get("llm_base_url"),
+            "LLM_BASE_URL",
+            "https://api.openai.com/v1",
+        ),
+        llm_model=_pick_setting(overrides.get("llm_model"), "LLM_MODEL", "gpt-4o-mini"),
         data_dir=data_dir,
-        db_path=data_dir / "app.db",
+        db_path=db_path,
         ecdict_db_path=_resolve_ecdict_path(os.getenv("ECDICT_DB_PATH"), data_dir),
         builtin_dict_path=BUILTIN_DICT_PATH,
         papers_dir=data_dir / "papers",

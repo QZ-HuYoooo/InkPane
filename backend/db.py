@@ -42,6 +42,24 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         paper_id TEXT PRIMARY KEY,
         elements_json TEXT,
         app_state_json TEXT,
+        files_json TEXT,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS word_cache (
+        query_key TEXT PRIMARY KEY,
+        query TEXT,
+        phonetic TEXT,
+        pos TEXT,
+        meaning TEXT,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
     """,
@@ -70,6 +88,12 @@ def init_db(data_dir: Path | None = None) -> Path:
     with closing(get_connection(target_db_path)) as conn:
         for statement in SCHEMA_STATEMENTS:
             conn.execute(statement)
+        board_columns = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(boards)").fetchall()
+        }
+        if "files_json" not in board_columns:
+            conn.execute("ALTER TABLE boards ADD COLUMN files_json TEXT")
         conn.commit()
 
     return target_db_path
@@ -210,7 +234,7 @@ def get_board(paper_id: str, db_path: Path | None = None) -> dict[str, Any] | No
     with closing(get_connection(db_path)) as conn:
         row = conn.execute(
             """
-            SELECT elements_json, app_state_json, updated_at
+            SELECT elements_json, app_state_json, files_json, updated_at
             FROM boards
             WHERE paper_id = ?
             """,
@@ -220,9 +244,11 @@ def get_board(paper_id: str, db_path: Path | None = None) -> dict[str, Any] | No
         return None
     elements = json.loads(row["elements_json"]) if row["elements_json"] else []
     app_state = json.loads(row["app_state_json"]) if row["app_state_json"] else {}
+    files = json.loads(row["files_json"]) if row["files_json"] else {}
     return {
         "elements": list(elements),
         "app_state": dict(app_state),
+        "files": dict(files),
         "updated_at": str(row["updated_at"]),
     }
 
@@ -231,23 +257,26 @@ def upsert_board(
     paper_id: str,
     elements: list[dict[str, Any]],
     app_state: dict[str, Any],
+    files: dict[str, Any] | None = None,
     db_path: Path | None = None,
 ) -> str:
     """Insert or update a paper's Excalidraw board JSON and return the ISO timestamp."""
     elements_payload = json.dumps(elements, ensure_ascii=False)
     app_state_payload = json.dumps(app_state, ensure_ascii=False)
+    files_payload = json.dumps(files or {}, ensure_ascii=False)
     updated_at = datetime.now(timezone.utc).isoformat()
     with closing(get_connection(db_path)) as conn:
         conn.execute(
             """
-            INSERT INTO boards (paper_id, elements_json, app_state_json, updated_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO boards (paper_id, elements_json, app_state_json, files_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(paper_id) DO UPDATE SET
                 elements_json = excluded.elements_json,
                 app_state_json = excluded.app_state_json,
+                files_json = excluded.files_json,
                 updated_at = excluded.updated_at
             """,
-            (paper_id, elements_payload, app_state_payload, updated_at),
+            (paper_id, elements_payload, app_state_payload, files_payload, updated_at),
         )
         conn.commit()
     return updated_at

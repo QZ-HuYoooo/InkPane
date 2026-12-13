@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileText, Minus, Plus } from 'lucide-react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
@@ -17,6 +17,10 @@ export function PdfViewer() {
   const syncSource = useReaderStore((s) => s.syncSource);
   const syncNonce = useReaderStore((s) => s.syncNonce);
   const zoom = useReaderStore((s) => s.zoom);
+  const setZoom = useReaderStore((s) => s.setZoom);
+  const zoomIn = useReaderStore((s) => s.zoomIn);
+  const zoomOut = useReaderStore((s) => s.zoomOut);
+  const resetZoom = useReaderStore((s) => s.resetZoom);
   const theme = useReaderStore((s) => s.theme);
   const pdfInvertInDark = useReaderStore((s) => s.pdfInvertInDark);
   const setCurrentPage = useReaderStore((s) => s.setCurrentPage);
@@ -25,6 +29,8 @@ export function PdfViewer() {
   const suppressObserverUntilRef = useRef<number>(0);
   const [pdfStatus, setPdfStatus] = useState<'checking' | 'ready' | 'missing'>('checking');
   const [numPages, setNumPages] = useState<number>(0);
+  const [basePageWidth, setBasePageWidth] = useState<number>(680);
+  const hasPaper = Boolean(paperContent);
 
   useEffect(() => {
     if (!paperContent) return;
@@ -95,6 +101,43 @@ export function PdfViewer() {
     return () => observer.disconnect();
   }, [paperContent, pdfStatus, numPages, setCurrentPage]);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !hasPaper) return;
+
+    const updateWidth = (width: number) => {
+      if (width <= 0) return;
+      const next = Math.max(320, Math.floor(width - 48));
+      setBasePageWidth((prev) => (prev === next ? prev : next));
+    };
+
+    updateWidth(container.clientWidth);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        updateWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [hasPaper]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !hasPaper) return;
+
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      const step = Math.abs(event.deltaY) >= 40 ? 10 : 5;
+      const delta = event.deltaY < 0 ? step : -step;
+      setZoom(useReaderStore.getState().zoom + delta);
+    };
+
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, [hasPaper, setZoom]);
+
   if (!paperContent) {
     return (
       <div className="flex h-full items-center justify-center bg-canvas text-xs text-muted">
@@ -106,21 +149,51 @@ export function PdfViewer() {
   const filterClass = theme === 'dark' && pdfInvertInDark ? 'pdf-dark-filter' : '';
   const totalPages = Math.max(1, numPages || paperContent.page_count);
   const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
-  const scale = zoom / 100;
+  const renderedWidth = Math.round(basePageWidth * (zoom / 100));
 
   return (
     <div
       ref={containerRef}
       className="inkpane-scroll relative h-full overflow-auto bg-surface"
     >
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-canvas px-4 py-1.5">
+      <div className="sticky left-0 top-0 z-10 flex items-center justify-between border-b border-border bg-canvas px-4 py-1.5">
         <span className="text-[11px] font-medium tracking-wide text-muted">
           PDF Original
         </span>
         {pdfStatus === 'ready' && (
-          <span className="text-[11px] tabular-nums text-muted">
-            {totalPages} pages
-          </span>
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center rounded border border-border bg-surface">
+              <button
+                type="button"
+                onClick={zoomOut}
+                title="缩小"
+                aria-label="缩小 PDF"
+                className="flex h-5 w-5 items-center justify-center text-muted transition-colors hover:text-ink"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={resetZoom}
+                title="重置缩放至 100%"
+                className="h-5 border-x border-border px-1.5 text-[11px] tabular-nums text-ink transition-colors hover:bg-canvas"
+              >
+                {zoom}%
+              </button>
+              <button
+                type="button"
+                onClick={zoomIn}
+                title="放大"
+                aria-label="放大 PDF"
+                className="flex h-5 w-5 items-center justify-center text-muted transition-colors hover:text-ink"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+            <span className="text-[11px] tabular-nums text-muted">
+              {totalPages} pages
+            </span>
+          </div>
         )}
       </div>
 
@@ -131,7 +204,7 @@ export function PdfViewer() {
       )}
 
       {pdfStatus === 'ready' && (
-        <div className="flex flex-col items-center gap-5 px-6 py-6">
+        <div className="mx-auto flex w-fit flex-col gap-5 px-6 py-6">
           <Document
             file={getPaperPdfUrl(paperContent.paper_id)}
             onLoadSuccess={({ numPages: loaded }) => setNumPages(loaded)}
@@ -149,7 +222,7 @@ export function PdfViewer() {
                 <div className={filterClass}>
                   <Page
                     pageNumber={pageNum}
-                    scale={scale}
+                    width={renderedWidth}
                     renderTextLayer
                     renderAnnotationLayer
                   />
