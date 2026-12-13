@@ -5,7 +5,7 @@ import { CleanReader } from './CleanReader';
 import { GlossaryDrawer } from './GlossaryDrawer';
 import { LookupPopover } from './LookupPopover';
 import { PdfViewer } from './PdfViewer';
-import { WhiteboardPlaceholder } from './WhiteboardPlaceholder';
+import { Whiteboard } from './Whiteboard';
 
 interface SplitLayoutProps {
   glossarySearchRef?: RefObject<HTMLInputElement>;
@@ -18,7 +18,7 @@ function renderPaneView(view: PaneView) {
     case 'translation':
       return <CleanReader />;
     case 'whiteboard':
-      return <WhiteboardPlaceholder />;
+      return <Whiteboard />;
   }
 }
 

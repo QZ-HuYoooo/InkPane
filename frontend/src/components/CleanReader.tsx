@@ -19,6 +19,7 @@ export function CleanReader() {
   const llmUnconfigured = useReaderStore((s) => s.llmUnconfigured);
   const selectBlock = useReaderStore((s) => s.selectBlock);
   const setCurrentPage = useReaderStore((s) => s.setCurrentPage);
+  const enqueueBoardSnippet = useReaderStore((s) => s.enqueueBoardSnippet);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const suppressObserverUntilRef = useRef<number>(0);
@@ -159,6 +160,19 @@ export function CleanReader() {
     setPeekOriginals((prev) => ({ ...prev, [blockId]: !prev[blockId] }));
   }, []);
 
+  const handleSendToWhiteboard = useCallback(
+    (block: Block, displaySnippet: string) => {
+      if (!paperContent) return;
+      enqueueBoardSnippet({
+        paperId: paperContent.paper_id,
+        blockId: block.block_id,
+        page: block.page,
+        text: displaySnippet,
+      });
+    },
+    [paperContent, enqueueBoardSnippet],
+  );
+
   if (!paperContent) {
     return (
       <div className="flex h-full items-center justify-center bg-canvas text-xs text-muted">
@@ -221,6 +235,7 @@ export function CleanReader() {
             onSelect={handleBlockClick}
             onTogglePeek={togglePeek}
             onRequestTranslate={requestTranslate}
+            onSendToWhiteboard={handleSendToWhiteboard}
           />
         ))}
       </article>

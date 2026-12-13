@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Excalidraw } from '@excalidraw/excalidraw';
+import '@excalidraw/excalidraw/index.css';
+import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
+import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import { AlertCircle, ArrowUpLeft, Check, Loader2, RefreshCw } from 'lucide-react';
+import { fetchBoard, saveBoard, type BoardResponse } from '../api/board';
+import { useReaderStore } from '../store/useReaderStore';
+import {
+  buildSaveSignature,
+  buildSnippetElements,
+  extractAnchorFromSelection,
+  sanitizeAppState,
+  type AnchorCustomData,
+} from './whiteboardUtils';
+
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+const AUTO_SAVE_DELAY_MS = 800;
+
+export function Whiteboard() {
+  const selectedPaperId = useReaderStore((s) => s.selectedPaperId);
+  const theme = useReaderStore((s) => s.theme);
+  const pendingBoardSnippets = useReaderStore((s) => s.pendingBoardSnippets);
+  const clearBoardSnippets = useReaderStore((s) => s.clearBoardSnippets);
+  const jumpFromWhiteboard = useReaderStore((s) => s.jumpFromWhiteboard);
+
+  const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [loadedBoard, setLoadedBoard] = useState<BoardResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [selectedAnchor, setSelectedAnchor] = useState<AnchorCustomData | null>(null);
+
+  const loadedPaperIdRef = useRef<string | null>(null);
+  const sceneInitializedRef = useRef(false);
+  const lastSavedSigRef = useRef<string>('');
+  const saveTimerRef = useRef<number | null>(null);
+  const snippetSlotRef = useRef(0);
+
+  const clearSaveTimer = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  // Load persisted whiteboard whenever the selected paper changes
+  useEffect(() => {
+    clearSaveTimer();
+    loadedPaperIdRef.current = null;
+    sceneInitializedRef.current = false;
+    lastSavedSigRef.current = '';
+    setSelectedAnchor(null);
+    setExcalidrawAPI(null);
+    setSaveStatus('idle');
+    setLoadError(null);
+
+    if (!selectedPaperId) {
+      setLoadedBoard(null);
+      setIsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsLoading(true);
+    setLoadedBoard(null);
+
+    void fetchBoard(selectedPaperId, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        loadedPaperIdRef.current = selectedPaperId;
+        snippetSlotRef.current = Math.floor(data.elements.length / 2);
+        setLoadedBoard(data);
+        setSaveStatus(data.updated_at ? 'saved' : 'idle');
+        setIsLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoadError(err instanceof Error ? err.message : '无法加载白板数据');
+        setIsLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+      clearSaveTimer();
+    };
+  }, [selectedPaperId, reloadNonce, clearSaveTimer]);
+
+  const scheduleSave = useCallback(
+    (
+      paperId: string,
+      elements: readonly ExcalidrawElement[],
+      appState: Record<string, unknown>,
+      signature: string,
+    ) => {
+      clearSaveTimer();
+      setSaveStatus('saving');
+      const snapshotElements = elements.filter((el) => !el.isDeleted);
+      const snapshotState = sanitizeAppState(appState);
+
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void saveBoard(paperId, { elements: snapshotElements, app_state: snapshotState })
+          .then(() => {
+            if (loadedPaperIdRef.current !== paperId) return;
+            lastSavedSigRef.current = signature;
+            setSaveStatus('saved');
+          })
+          .catch(() => {
+            if (loadedPaperIdRef.current === paperId) setSaveStatus('error');
+          });
+      }, AUTO_SAVE_DELAY_MS);
+    },
+    [clearSaveTimer],
+  );
+
+  // Consume queued "Send to Whiteboard" snippets for the active paper
+  useEffect(() => {
+    if (
+      !excalidrawAPI ||
+      !selectedPaperId ||
+      !loadedBoard ||
+      loadedBoard.paper_id !== selectedPaperId
+    ) {
+      return;
+    }
+    const matching = pendingBoardSnippets.filter((s) => s.paperId === selectedPaperId);
+    if (matching.length === 0) return;
+
+    const frameId = window.requestAnimationFrame(() => {
+      if (loadedPaperIdRef.current !== selectedPaperId) return;
+      const liveElements = excalidrawAPI.getSceneElements();
+      const baseElements =
+        liveElements.length > 0
+          ? liveElements
+          : (loadedBoard.elements as unknown as readonly ExcalidrawElement[]);
+      const added = buildSnippetElements(matching, snippetSlotRef.current, theme);
+      snippetSlotRef.current += matching.length;
+      const nextElements = [...baseElements, ...added];
+
+      excalidrawAPI.updateScene({ elements: nextElements });
+      excalidrawAPI.scrollToContent(added, { fitToViewport: false, animate: true });
+      clearBoardSnippets(matching.map((s) => s.id));
+
+      const currentAppState = excalidrawAPI.getAppState() as unknown as Record<string, unknown>;
+      sceneInitializedRef.current = true;
+      scheduleSave(
+        selectedPaperId,
+        nextElements,
+        currentAppState,
+        buildSaveSignature(nextElements, currentAppState),
+      );
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [
+    excalidrawAPI,
+    selectedPaperId,
+    loadedBoard,
+    pendingBoardSnippets,
+    theme,
+    clearBoardSnippets,
+    scheduleSave,
+  ]);
+
+  const handleSceneChange = useCallback(
+    (elements: readonly ExcalidrawElement[], appState: AppState) => {
+      const anchor = extractAnchorFromSelection(elements, appState.selectedElementIds);
+      setSelectedAnchor((prev) =>
+        prev?.blockId === anchor?.blockId && prev?.page === anchor?.page && prev?.paperId === anchor?.paperId
+          ? prev
+          : anchor,
+      );
+
+      const paperId = loadedPaperIdRef.current;
+      if (!paperId || paperId !== selectedPaperId) return;
+
+      const rawState = appState as unknown as Record<string, unknown>;
+      const sig = buildSaveSignature(elements, rawState);
+      if (!sceneInitializedRef.current) {
+        sceneInitializedRef.current = true;
+        lastSavedSigRef.current = sig;
+        return;
+      }
+      if (sig !== lastSavedSigRef.current) {
+        scheduleSave(paperId, elements, rawState, sig);
+      }
+    },
+    [selectedPaperId, scheduleSave],
+  );
+
+  const initialData = useMemo(() => {
+    if (!loadedBoard || loadedBoard.paper_id !== selectedPaperId) return undefined;
+    const safeState = sanitizeAppState(loadedBoard.app_state);
+    const viewBackgroundColor =
+      typeof safeState.viewBackgroundColor === 'string'
+        ? safeState.viewBackgroundColor
+        : theme === 'dark'
+          ? '#121316'
+          : '#FFFFFF';
+    return {
+      elements: loadedBoard.elements as unknown as readonly ExcalidrawElement[],
+      appState: { ...safeState, viewBackgroundColor },
+    };
+  }, [loadedBoard, selectedPaperId, theme]);
+
+  const renderTopRightUI = useCallback(() => {
+    if (saveStatus === 'idle') return null;
+    const label = saveStatus === 'saving' ? '保存中…' : saveStatus === 'saved' ? '已保存' : '保存失败';
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-8 items-center gap-1.5 rounded border border-border bg-surface px-2.5 text-[11px] font-medium text-muted"
+      >
+        {saveStatus === 'saving' && <Loader2 className="h-3 w-3 animate-spin text-muted" />}
+        {saveStatus === 'saved' && <Check className="h-3 w-3 text-ink" />}
+        {saveStatus === 'error' && <AlertCircle className="h-3 w-3 text-muted" />}
+        <span className={saveStatus === 'saved' ? 'text-ink' : undefined}>{label}</span>
+      </div>
+    );
+  }, [saveStatus]);
+
+  if (!selectedPaperId) {
+    return (
+      <div className="flex h-full items-center justify-center bg-canvas text-xs text-muted">
+        请先选择一篇论文以打开白板
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-canvas p-6 text-center">
+        <AlertCircle className="h-4 w-4 text-muted" />
+        <p className="text-xs text-muted">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => setReloadNonce((n) => n + 1)}
+          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2.5 py-1 text-xs text-ink hover:border-accent"
+        >
+          <RefreshCw className="h-3 w-3" />
+          <span>重试</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (isLoading || !loadedBoard || loadedBoard.paper_id !== selectedPaperId) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 bg-canvas text-xs text-muted">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        <span>正在加载白板…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-canvas">
+      {selectedAnchor && (
+        <div className="pointer-events-auto absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-2 rounded border border-border bg-surface px-2.5 py-1 shadow-sm">
+          <span className="font-mono text-[11px] text-muted">
+            [P.{selectedAnchor.page} #{selectedAnchor.blockId}]
+          </span>
+          <button
+            type="button"
+            onClick={() => jumpFromWhiteboard(selectedAnchor.blockId, selectedAnchor.page)}
+            className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-accent"
+          >
+            <ArrowUpLeft className="h-3 w-3" />
+            <span>跳转回原文</span>
+          </button>
+        </div>
+      )}
+
+      <Excalidraw
+        key={selectedPaperId}
+        excalidrawAPI={(api) => setExcalidrawAPI(api)}
+        theme={theme}
+        initialData={initialData}
+        onChange={handleSceneChange}
+        renderTopRightUI={renderTopRightUI}
+        UIOptions={{
+          canvasActions: {
+            toggleTheme: false,
+          },
+        }}
+      />
+    </div>
+  );
+}

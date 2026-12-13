@@ -1,4 +1,16 @@
-import { BookOpen, Minus, Moon, Plus, Search, Sun } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import {
+  BookOpen,
+  Loader2,
+  Minus,
+  Moon,
+  Plus,
+  Search,
+  Sun,
+  Upload,
+  X,
+} from 'lucide-react';
+import { uploadPaper } from '../api/papers';
 import { useReaderStore } from '../store/useReaderStore';
 
 interface TopHeaderProps {
@@ -19,7 +31,29 @@ export function TopHeader({ onFocusGlossarySearch }: TopHeaderProps) {
   const papers = useReaderStore((state) => state.papers);
   const selectedPaperId = useReaderStore((state) => state.selectedPaperId);
   const setSelectedPaperId = useReaderStore((state) => state.setSelectedPaperId);
+  const addPaper = useReaderStore((state) => state.addPaper);
   const paperContent = useReaderStore((state) => state.paperContent);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const handleUploadChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setIsUploading(true);
+    setUploadError(null);
+    try {
+      const summary = await uploadPaper(file);
+      addPaper(summary);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : 'PDF 上传失败');
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   const activePaper =
     papers.find((paper) => paper.id === selectedPaperId) ?? papers[0] ?? null;
@@ -93,8 +127,49 @@ export function TopHeader({ onFocusGlossarySearch }: TopHeaderProps) {
         )}
       </div>
 
-      {/* Right: Page Indicator, Zoom, Search, Glossary & Theme */}
+      {/* Right: Upload, Page Indicator, Zoom, Search, Glossary & Theme */}
       <div className="flex shrink-0 items-center gap-2">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,application/pdf"
+          onChange={(event) => void handleUploadChange(event)}
+          className="hidden"
+        />
+
+        {uploadError && (
+          <div
+            role="alert"
+            title={uploadError}
+            className="flex h-7 max-w-[200px] items-center gap-1 rounded border border-border bg-canvas px-2 text-[11px] text-muted"
+          >
+            <span className="truncate">{uploadError}</span>
+            <button
+              type="button"
+              aria-label="关闭上传错误提示"
+              onClick={() => setUploadError(null)}
+              className="shrink-0 text-muted hover:text-ink"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          disabled={isUploading}
+          onClick={() => fileInputRef.current?.click()}
+          title="上传 PDF 论文"
+          className="flex h-7 items-center gap-1.5 rounded border border-border bg-canvas px-2 text-xs font-medium text-ink transition-colors hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isUploading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />
+          ) : (
+            <Upload className="h-3.5 w-3.5 text-muted" />
+          )}
+          <span>{isUploading ? '上传中…' : '上传 PDF'}</span>
+        </button>
+
         <span className="text-xs tabular-nums text-muted">
           Page {pageCount > 0 ? currentPage : 0} / {pageCount}
         </span>

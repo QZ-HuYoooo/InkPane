@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react';
+import { CornerUpRight, Loader2 } from 'lucide-react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
@@ -40,6 +40,7 @@ interface CleanReaderBlockProps {
   onSelect: (block: Block) => void;
   onTogglePeek: (blockId: string) => void;
   onRequestTranslate: (blockId: string) => void;
+  onSendToWhiteboard: (block: Block, displaySnippet: string) => void;
 }
 
 export function CleanReaderBlock({
@@ -57,8 +58,28 @@ export function CleanReaderBlock({
   onSelect,
   onTogglePeek,
   onRequestTranslate,
+  onSendToWhiteboard,
 }: CleanReaderBlockProps) {
   const hasTranslation = Boolean(translated && translated.trim().length > 0);
+  const displaySnippet =
+    hasTranslation && !isPeeking && translated ? translated : block.raw_text;
+
+  const renderWhiteboardButton = () => (
+    <button
+      type="button"
+      title="发送到白板"
+      onClick={(e) => {
+        e.stopPropagation();
+        onSendToWhiteboard(block, displaySnippet);
+      }}
+      className={`inline-flex items-center gap-0.5 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted transition-opacity hover:border-accent hover:text-ink ${
+        isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+      }`}
+    >
+      <CornerUpRight className="h-2.5 w-2.5" />
+      <span>白板</span>
+    </button>
+  );
 
   const renderStatusControl = (compactHeading: boolean) => {
     if (hasTranslation) {
@@ -136,13 +157,19 @@ export function CleanReaderBlock({
               {(translated ?? block.raw_text).replace(/^#+\s*/, '')}
             </ReactMarkdown>
           </div>
-          <div className="mt-1 shrink-0">{renderStatusControl(true)}</div>
+          <div className="mt-1 flex shrink-0 items-center gap-1">
+            {renderWhiteboardButton()}
+            {renderStatusControl(true)}
+          </div>
         </div>
       )}
 
       {block.type === 'text' && (
         <div>
-          <div className="mb-1 flex justify-end">{renderStatusControl(false)}</div>
+          <div className="mb-1 flex items-center justify-end gap-1">
+            {renderWhiteboardButton()}
+            {renderStatusControl(false)}
+          </div>
           <ReactMarkdown
             remarkPlugins={REMARK_PLUGINS}
             rehypePlugins={REHYPE_PLUGINS}
@@ -154,7 +181,8 @@ export function CleanReaderBlock({
       )}
 
       {block.type === 'equation' && (
-        <div className="my-1 overflow-x-auto text-center">
+        <div className="relative my-1 overflow-x-auto text-center">
+          <div className="mb-1 flex justify-end">{renderWhiteboardButton()}</div>
           <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS}>
             {formatEquationMarkdown(block.raw_text)}
           </ReactMarkdown>
@@ -163,6 +191,7 @@ export function CleanReaderBlock({
 
       {block.type === 'figure' && (
         <figure className="my-1">
+          <div className="mb-1 flex justify-end">{renderWhiteboardButton()}</div>
           {block.image_path && (
             <div className="flex justify-center rounded border border-border bg-surface p-3">
               <img
@@ -179,13 +208,16 @@ export function CleanReaderBlock({
       )}
 
       {block.type === 'table' && (
-        <ReactMarkdown
-          remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={REHYPE_PLUGINS}
-          components={tableComponents}
-        >
-          {block.raw_text}
-        </ReactMarkdown>
+        <div>
+          <div className="mb-1 flex justify-end">{renderWhiteboardButton()}</div>
+          <ReactMarkdown
+            remarkPlugins={REMARK_PLUGINS}
+            rehypePlugins={REHYPE_PLUGINS}
+            components={tableComponents}
+          >
+            {block.raw_text}
+          </ReactMarkdown>
+        </div>
       )}
     </section>
   );
