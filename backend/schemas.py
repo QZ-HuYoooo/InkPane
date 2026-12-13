@@ -70,3 +70,33 @@ class PaperContentResponse(BaseModel):
     blocks: list[Block]
     glossary: list[GlossaryItem] = Field(default_factory=list)
     translations: dict[str, str] = Field(default_factory=dict)
+
+
+class TranslateBlockRequest(BaseModel):
+    """Request body for on-demand formula-safe paragraph translation."""
+
+    paper_id: str
+    block_id: str
+
+
+class TranslateBlockResponse(BaseModel):
+    """Result payload for block-level translation."""
+
+    paper_id: str
+    block_id: str
+    translated_text: str
+    cached: bool
+    skipped: bool = False
+    source: Literal["cache", "llm", "skipped"]
+
+
+class WordLookupResponse(BaseModel):
+    """Result payload for single-word ECDICT or contextual LLM lookup."""
+
+    query: str
+    is_single_word: bool
+    phonetic: str = ""
+    pos: str = ""
+    meaning: str
+    source: Literal["ecdict", "llm", "fallback"]
+    note: str | None = None

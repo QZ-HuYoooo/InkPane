@@ -1,8 +1,9 @@
-import type { RefObject } from 'react';
+import { useRef, type RefObject } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { useReaderStore, type PaneView } from '../store/useReaderStore';
 import { CleanReader } from './CleanReader';
 import { GlossaryDrawer } from './GlossaryDrawer';
+import { LookupPopover } from './LookupPopover';
 import { PdfViewer } from './PdfViewer';
 import { WhiteboardPlaceholder } from './WhiteboardPlaceholder';
 
@@ -25,10 +26,11 @@ export function SplitLayout({ glossarySearchRef }: SplitLayoutProps) {
   const leftPaneView = useReaderStore((state) => state.leftPaneView);
   const rightPaneView = useReaderStore((state) => state.rightPaneView);
   const collapsedPane = useReaderStore((state) => state.collapsedPane);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden bg-canvas">
-      <div className="min-w-0 flex-1 overflow-hidden">
+      <div ref={workspaceRef} className="min-w-0 flex-1 overflow-hidden">
         {collapsedPane === 'left' ? (
           <section
             aria-label="Right reading pane"
@@ -93,6 +95,7 @@ export function SplitLayout({ glossarySearchRef }: SplitLayoutProps) {
       </div>
 
       <GlossaryDrawer searchInputRef={glossarySearchRef} />
+      <LookupPopover containerRef={workspaceRef} />
     </div>
   );
 }
