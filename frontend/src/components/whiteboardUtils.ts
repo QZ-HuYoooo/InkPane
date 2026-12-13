@@ -6,12 +6,22 @@ import type {
 } from '@excalidraw/excalidraw/element/types';
 import type { BinaryFiles } from '@excalidraw/excalidraw/types';
 import type { BoardSnippet, ThemeMode } from '../store/useReaderStore';
+import type { BlockType } from '../types/paper';
 
 export interface AnchorCustomData {
   paperId: string;
   blockId: string;
   page: number;
+  mathSource?: string;
+  isEquationBlock?: boolean;
+  sourceImagePath?: string;
+  blockType?: BlockType;
 }
+
+export type BoardMediaMeta = Pick<
+  AnchorCustomData,
+  'mathSource' | 'isEquationBlock' | 'sourceImagePath' | 'blockType'
+>;
 
 const MAX_SNIPPET_CHARS = 240;
 
@@ -22,7 +32,10 @@ export function sanitizeAppState(
   const result: Record<string, unknown> = {};
 
   if (typeof appState.viewBackgroundColor === 'string') {
-    result.viewBackgroundColor = appState.viewBackgroundColor;
+    result.viewBackgroundColor =
+      appState.viewBackgroundColor.toLowerCase() === '#121316'
+        ? '#FFFFFF'
+        : appState.viewBackgroundColor;
   }
   if (typeof appState.gridSize === 'number' || appState.gridSize === null) {
     result.gridSize = appState.gridSize;
@@ -113,12 +126,14 @@ export function buildImageSnippetElement(
   width: number,
   height: number,
   slot: number,
+  mediaMeta?: BoardMediaMeta,
 ): OrderedExcalidrawElement[] {
   const { x, y } = computeSlotPosition(slot);
   const anchorData: AnchorCustomData = {
     paperId: snippet.paperId,
     blockId: snippet.blockId,
     page: snippet.page,
+    ...mediaMeta,
   };
 
   const generated = convertToExcalidrawElements([

@@ -6,7 +6,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw
 import { AlertCircle, ArrowUpLeft, Check, Loader2, RefreshCw } from 'lucide-react';
 import { fetchBoard, saveBoard, type BoardResponse } from '../api/board';
 import { useReaderStore } from '../store/useReaderStore';
-import { resolveBoardSnippets } from './whiteboardMedia';
+import { resolveBoardSnippets, syncBoardMediaTheme } from './whiteboardMedia';
 import {
   buildSaveSignature, extractAnchorFromSelection, pruneUnusedFiles, sanitizeAppState,
   type AnchorCustomData,
@@ -153,6 +153,25 @@ export function Whiteboard() {
     return () => { cancelled = true; };
   }, [excalidrawAPI, selectedPaperId, loadedBoard, pendingBoardSnippets, theme, clearBoardSnippets, scheduleSave]);
 
+  // Re-tint monochrome equation/table images & math SVGs when theme or board loads
+  useEffect(() => {
+    if (!excalidrawAPI || !selectedPaperId || !loadedBoard || loadedBoard.paper_id !== selectedPaperId) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await syncBoardMediaTheme(excalidrawAPI.getSceneElements(), theme);
+      if (cancelled || loadedPaperIdRef.current !== selectedPaperId) return;
+      const needsBgFix =
+        excalidrawAPI.getAppState().viewBackgroundColor?.toLowerCase() === '#121316';
+      if (!res && !needsBgFix) return;
+      if (res) excalidrawAPI.addFiles(res.files);
+      excalidrawAPI.updateScene({
+        ...(res ? { elements: res.elements } : {}),
+        ...(needsBgFix ? { appState: { viewBackgroundColor: '#FFFFFF' } } : {}),
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [excalidrawAPI, loadedBoard, selectedPaperId, theme]);
+
   const handleSceneChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
       const anchor = extractAnchorFromSelection(elements, appState.selectedElementIds);
@@ -183,17 +202,16 @@ export function Whiteboard() {
     if (!loadedBoard || loadedBoard.paper_id !== selectedPaperId) return undefined;
     const safeState = sanitizeAppState(loadedBoard.app_state);
     const viewBackgroundColor =
-      typeof safeState.viewBackgroundColor === 'string'
+      typeof safeState.viewBackgroundColor === 'string' &&
+      safeState.viewBackgroundColor.toLowerCase() !== '#121316'
         ? safeState.viewBackgroundColor
-        : theme === 'dark'
-          ? '#121316'
-          : '#FFFFFF';
+        : '#FFFFFF';
     return {
       elements: loadedBoard.elements as unknown as readonly ExcalidrawElement[],
       appState: { ...safeState, viewBackgroundColor },
       files: (loadedBoard.files ?? {}) as BinaryFiles,
     };
-  }, [loadedBoard, selectedPaperId, theme]);
+  }, [loadedBoard, selectedPaperId]);
 
   const renderTopRightUI = useCallback(() => {
     if (saveStatus === 'idle') return null;

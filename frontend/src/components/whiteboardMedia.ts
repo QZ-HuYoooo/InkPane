@@ -1,14 +1,23 @@
-import katex from 'katex';
-import type { FileId, OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
+import type {
+  ExcalidrawElement,
+  FileId,
+  OrderedExcalidrawElement,
+} from '@excalidraw/excalidraw/element/types';
 import type { BinaryFileData, DataURL } from '@excalidraw/excalidraw/types';
 import type { BoardSnippet, ThemeMode } from '../store/useReaderStore';
-import { buildImageSnippetElement, buildSnippetElements } from './whiteboardUtils';
+import type { BlockType } from '../types/paper';
+import {
+  hasLatexMath,
+  renderRichMathToBinaryFile,
+  type ResolvedBoardImage,
+} from './whiteboardMath';
+import {
+  buildImageSnippetElement,
+  buildSnippetElements,
+  type AnchorCustomData,
+} from './whiteboardUtils';
 
-export interface ResolvedBoardImage {
-  file: BinaryFileData;
-  width: number;
-  height: number;
-}
+export { hasLatexMath, renderRichMathToBinaryFile, type ResolvedBoardImage };
 
 const SUPPORTED_IMAGE_MIMES = new Set<BinaryFileData['mimeType']>([
   'image/svg+xml', 'image/png', 'image/jpeg', 'image/gif',
@@ -42,9 +51,7 @@ function measureImage(dataURL: string): Promise<{ width: number; height: number 
       const maxHeight = 320;
       const minWidth = 120;
       let scale = Math.min(maxWidth / natW, maxHeight / natH, 1);
-      if (natW * scale < minWidth) {
-        scale = Math.min(minWidth / natW, maxHeight / natH);
-      }
+      if (natW * scale < minWidth) scale = Math.min(minWidth / natW, maxHeight / natH);
       resolve({
         width: Math.max(1, Math.round(natW * scale)),
         height: Math.max(1, Math.round(natH * scale)),
@@ -55,160 +62,65 @@ function measureImage(dataURL: string): Promise<{ width: number; height: number 
   });
 }
 
+export function tintMonochromeImage(dataURL: string, theme: ThemeMode): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) {
+        resolve(dataURL);
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataURL);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const { data } = imageData;
+      const [tr, tg, tb] = theme === 'dark' ? [230, 232, 236] : [17, 24, 39];
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3];
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        if (a === 0 || lum >= 235) {
+          data[i + 3] = 0;
+        } else {
+          data[i] = tr;
+          data[i + 1] = tg;
+          data[i + 2] = tb;
+          data[i + 3] = Math.min(255, Math.round(((255 - lum) / 235) * 255 * (a / 255)));
+        }
+      }
+      ctx.putImageData(imageData, 0, 0);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error('Failed to decode image for tinting'));
+    img.src = dataURL;
+  });
+}
+
 export async function loadImageAsBinaryFile(
   imagePath: string,
   fileId: string,
+  theme: ThemeMode,
+  blockType?: BlockType,
 ): Promise<ResolvedBoardImage> {
   const response = await fetch(imagePath);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch image (${response.status})`);
-  }
+  if (!response.ok) throw new Error(`Failed to fetch image (${response.status})`);
   const blob = await response.blob();
-  const dataURL = await blobToDataURL(blob);
+  const rawDataURL = await blobToDataURL(blob);
+  const isMono = blockType === 'equation' || blockType === 'table';
+  const dataURL = isMono ? await tintMonochromeImage(rawDataURL, theme) : rawDataURL;
   const { width, height } = await measureImage(dataURL);
-  const mimeType = normalizeMimeType(blob.type);
+  const mimeType: BinaryFileData['mimeType'] = isMono ? 'image/png' : normalizeMimeType(blob.type);
 
   return {
-    file: {
-      id: fileId as FileId,
-      dataURL: dataURL as DataURL,
-      mimeType,
-      created: Date.now(),
-    },
-    width,
-    height,
-  };
-}
-
-function stripLatexDelimiters(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length >= 4) {
-    return trimmed.slice(2, -2).trim();
-  }
-  if (trimmed.startsWith('\\[') && trimmed.endsWith('\\]') && trimmed.length >= 4) {
-    return trimmed.slice(2, -2).trim();
-  }
-  return trimmed;
-}
-
-function utf8ToBase64(str: string): string {
-  const bytes = new TextEncoder().encode(str);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary);
-}
-
-const MATH_TOKEN_RE =
-  /(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$|(?<!\\)\\\[([\s\S]+?)(?<!\\)\\\]|(?<!\\)\\\(([\s\S]+?)(?<!\\)\\\)|(?<!\\)\$([^\s$](?:[^$\n]*?[^\s$])?)(?<!\\)\$/g;
-
-export function hasLatexMath(text: string): boolean {
-  MATH_TOKEN_RE.lastIndex = 0;
-  return MATH_TOKEN_RE.test(text);
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function formatProseHtml(raw: string): string {
-  const escaped = escapeHtml(raw)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\n/g, '<br/>');
-  return escaped;
-}
-
-function renderRichMathHtml(rawText: string, isEquationBlock: boolean): string {
-  if (isEquationBlock) {
-    const latex = stripLatexDelimiters(rawText);
-    const mathml = katex.renderToString(latex, {
-      displayMode: true,
-      output: 'mathml',
-      throwOnError: false,
-    });
-    return `<div style="text-align:center;">${mathml}</div>`;
-  }
-
-  MATH_TOKEN_RE.lastIndex = 0;
-  let html = '';
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = MATH_TOKEN_RE.exec(rawText)) !== null) {
-    if (match.index > lastIndex) {
-      html += formatProseHtml(rawText.slice(lastIndex, match.index));
-    }
-    const displayLatex = match[1] ?? match[2];
-    const inlineLatex = match[3] ?? match[4];
-    const isDisplay = displayLatex !== undefined;
-    const latex = (displayLatex ?? inlineLatex ?? '').trim();
-    const mathml = katex.renderToString(latex, {
-      displayMode: isDisplay,
-      output: 'mathml',
-      throwOnError: false,
-    });
-    html += isDisplay
-      ? `<div style="margin:6px 0;text-align:center;">${mathml}</div>`
-      : `<span style="display:inline-block;vertical-align:middle;margin:0 2px;">${mathml}</span>`;
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < rawText.length) {
-    html += formatProseHtml(rawText.slice(lastIndex));
-  }
-  return html;
-}
-
-export function renderRichMathToBinaryFile(
-  rawText: string,
-  fileId: string,
-  theme: ThemeMode,
-  isEquationBlock = false,
-): ResolvedBoardImage {
-  const html = renderRichMathHtml(rawText.trim(), isEquationBlock);
-  const fontSize = isEquationBlock ? 20 : 16;
-  const maxWidth = isEquationBlock ? 640 : 480;
-  const textColor = theme === 'dark' ? '#E6E8EC' : '#111827';
-  const fontFamily =
-    "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif";
-
-  const probe = document.createElement('div');
-  probe.style.cssText =
-    `position:fixed;left:-99999px;top:-99999px;visibility:hidden;max-width:${maxWidth}px;` +
-    `width:max-content;font-size:${fontSize}px;line-height:1.65;font-family:${fontFamily};` +
-    'padding:6px 8px;box-sizing:border-box;word-wrap:break-word;overflow-wrap:break-word;';
-  probe.innerHTML = html;
-  document.body.appendChild(probe);
-
-  let width = 240;
-  let height = 56;
-  try {
-    const rect = probe.getBoundingClientRect();
-    width = Math.max(80, Math.min(680, Math.ceil(rect.width) + 8));
-    height = Math.max(36, Math.min(720, Math.ceil(rect.height) + 8));
-  } finally {
-    probe.remove();
-  }
-
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
-    `<foreignObject x="0" y="0" width="${width}" height="${height}">` +
-    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;color:${textColor};font-size:${fontSize}px;line-height:1.65;font-family:${fontFamily};box-sizing:border-box;padding:6px 8px;word-wrap:break-word;overflow-wrap:break-word;">${html}</div>` +
-    `</foreignObject>` +
-    `</svg>`;
-
-  const dataUrl = `data:image/svg+xml;base64,${utf8ToBase64(svg)}`;
-
-  return {
-    file: {
-      id: fileId as FileId,
-      dataURL: dataUrl as DataURL,
-      mimeType: 'image/svg+xml',
-      created: Date.now(),
-    },
+    file: { id: fileId as FileId, dataURL: dataURL as DataURL, mimeType, created: Date.now() },
     width,
     height,
   };
@@ -229,15 +141,16 @@ export async function resolveBoardSnippets(
 
     if (snippet.imagePath) {
       try {
-        const resolved = await loadImageAsBinaryFile(snippet.imagePath, fileId);
+        const resolved = await loadImageAsBinaryFile(snippet.imagePath, fileId, theme, snippet.blockType);
         files.push(resolved.file);
         elements.push(
-          ...buildImageSnippetElement(snippet, fileId, resolved.width, resolved.height, slot),
+          ...buildImageSnippetElement(snippet, fileId, resolved.width, resolved.height, slot, {
+            sourceImagePath: snippet.imagePath,
+            blockType: snippet.blockType,
+          }),
         );
         continue;
-      } catch {
-        // Fall back to math/text rendering if image fails to load
-      }
+      } catch { /* fall back to math/text rendering */ }
     }
 
     const isEquationBlock = snippet.blockType === 'equation';
@@ -246,16 +159,63 @@ export async function resolveBoardSnippets(
         const resolved = renderRichMathToBinaryFile(snippet.text, fileId, theme, isEquationBlock);
         files.push(resolved.file);
         elements.push(
-          ...buildImageSnippetElement(snippet, fileId, resolved.width, resolved.height, slot),
+          ...buildImageSnippetElement(snippet, fileId, resolved.width, resolved.height, slot, {
+            mathSource: snippet.text,
+            isEquationBlock,
+          }),
         );
         continue;
-      } catch {
-        // Fall back to plain text element if SVG render fails
-      }
+      } catch { /* fall back to plain text element */ }
     }
 
     elements.push(...buildSnippetElements([snippet], slot, theme));
   }
 
   return { elements, files };
+}
+
+export async function syncBoardMediaTheme(
+  elements: readonly ExcalidrawElement[],
+  theme: ThemeMode,
+): Promise<{ files: BinaryFileData[]; elements: OrderedExcalidrawElement[] } | null> {
+  const updatedFiles: BinaryFileData[] = [];
+  const updatedIds = new Set<string>();
+
+  for (const el of elements) {
+    if (el.isDeleted || el.type !== 'image' || !el.fileId) continue;
+    const meta = el.customData as Partial<AnchorCustomData> | undefined;
+    if (!meta || typeof meta !== 'object') continue;
+
+    if (typeof meta.mathSource === 'string' && meta.mathSource.trim()) {
+      try {
+        const res = renderRichMathToBinaryFile(meta.mathSource, el.fileId, theme, Boolean(meta.isEquationBlock));
+        updatedFiles.push(res.file);
+        updatedIds.add(el.id);
+      } catch { /* ignore individual render error */ }
+    } else if (
+      typeof meta.sourceImagePath === 'string' &&
+      meta.sourceImagePath &&
+      (meta.blockType === 'equation' || meta.blockType === 'table')
+    ) {
+      try {
+        const res = await loadImageAsBinaryFile(meta.sourceImagePath, el.fileId, theme, meta.blockType);
+        updatedFiles.push(res.file);
+        updatedIds.add(el.id);
+      } catch { /* ignore individual fetch/tint error */ }
+    }
+  }
+
+  if (updatedIds.size === 0) return null;
+
+  const nextElements = elements.map((el) =>
+    updatedIds.has(el.id)
+      ? ({
+          ...el,
+          version: el.version + 1,
+          versionNonce: Math.floor(Math.random() * 2147483647),
+        } as OrderedExcalidrawElement)
+      : (el as OrderedExcalidrawElement),
+  );
+
+  return { files: updatedFiles, elements: nextElements };
 }
