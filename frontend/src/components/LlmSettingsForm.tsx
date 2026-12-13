@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -32,6 +32,7 @@ interface LlmSettingsFormProps {
   onApiKeyChange: (value: string) => void;
   onModelChange: (value: string) => void;
   onApplyPreset: (preset: ProviderPreset) => void;
+  onSelectCustom: () => void;
   onSave: (event: FormEvent) => void;
   onClearApiKey: () => void;
   onTest: () => void;
@@ -52,14 +53,29 @@ export function LlmSettingsForm({
   onApiKeyChange,
   onModelChange,
   onApplyPreset,
+  onSelectCustom,
   onSave,
   onClearApiKey,
   onTest,
   onReset,
 }: LlmSettingsFormProps) {
   const [showApiKey, setShowApiKey] = useState(false);
+  const [isCustomMode, setIsCustomMode] = useState(false);
+  const baseUrlInputRef = useRef<HTMLInputElement | null>(null);
   const busy = isSaving || isTesting || isResetting;
   const trimmedBaseUrl = baseUrl.trim();
+  const matchesNamedPreset = LLM_PROVIDER_PRESETS.some(
+    (preset) => preset.baseUrl === trimmedBaseUrl,
+  );
+  const isCustomActive =
+    isCustomMode || (trimmedBaseUrl !== '' && !matchesNamedPreset);
+
+  const handleCustomClick = () => {
+    setIsCustomMode(true);
+    onSelectCustom();
+    baseUrlInputRef.current?.focus();
+    baseUrlInputRef.current?.select();
+  };
 
   return (
     <form onSubmit={onSave} className="space-y-5 p-5">
@@ -67,12 +83,15 @@ export function LlmSettingsForm({
         <span className="block text-xs font-medium text-muted">快捷预设</span>
         <div className="flex flex-wrap gap-1.5">
           {LLM_PROVIDER_PRESETS.map((preset) => {
-            const active = trimmedBaseUrl === preset.baseUrl;
+            const active = !isCustomMode && trimmedBaseUrl === preset.baseUrl;
             return (
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => onApplyPreset(preset)}
+                onClick={() => {
+                  setIsCustomMode(false);
+                  onApplyPreset(preset);
+                }}
                 className={`rounded border px-2.5 py-1 text-xs font-medium transition-colors ${
                   active
                     ? 'border-accent bg-accent-tint text-ink'
@@ -83,6 +102,17 @@ export function LlmSettingsForm({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={handleCustomClick}
+            className={`rounded border px-2.5 py-1 text-xs font-medium transition-colors ${
+              isCustomActive
+                ? 'border-accent bg-accent-tint text-ink'
+                : 'border-border bg-canvas text-muted hover:text-ink'
+            }`}
+          >
+            其他
+          </button>
         </div>
       </div>
 
@@ -92,6 +122,7 @@ export function LlmSettingsForm({
             Base URL
           </label>
           <input
+            ref={baseUrlInputRef}
             id="llm-base-url"
             type="text"
             value={baseUrl}
@@ -224,7 +255,10 @@ export function LlmSettingsForm({
             <button
               type="button"
               disabled={busy}
-              onClick={onReset}
+              onClick={() => {
+                setIsCustomMode(false);
+                onReset();
+              }}
               className="inline-flex h-8 items-center gap-1.5 rounded border border-border bg-canvas px-3 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isResetting ? (

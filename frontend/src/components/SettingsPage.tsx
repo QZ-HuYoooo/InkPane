@@ -73,6 +73,11 @@ export function SettingsPage() {
     setTestResult(null);
   };
 
+  const handleSelectCustom = () => {
+    setSaveNotice(null);
+    setTestResult(null);
+  };
+
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
     setIsSaving(true);
@@ -242,6 +247,7 @@ export function SettingsPage() {
               onApiKeyChange={setApiKey}
               onModelChange={setModel}
               onApplyPreset={handleApplyPreset}
+              onSelectCustom={handleSelectCustom}
               onSave={(e) => void handleSave(e)}
               onClearApiKey={() => void handleClearApiKey()}
               onTest={() => void handleTest()}
