@@ -13,6 +13,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from backend.schemas import Block, BlocksDocument, BlockType
+from backend.services.pdf_layout_parser import PyMuPdfLayoutParserAdapter
 from backend.services.pdf_parser_utils import (
     PdfParserAdapter,
     distribute_bboxes,
@@ -254,11 +255,12 @@ def get_pdf_parser(preferred: str | None = None) -> PdfParserAdapter:
     adapters: dict[str, PdfParserAdapter] = {
         "mineru": MinerUParserAdapter(),
         "marker": MarkerParserAdapter(),
+        "pymupdf": PyMuPdfLayoutParserAdapter(),
         "pypdf": PyPdfParserAdapter(),
     }
 
     if choice == "auto":
-        for key in ("mineru", "marker", "pypdf"):
+        for key in ("mineru", "marker", "pymupdf", "pypdf"):
             if adapters[key].is_available():
                 return adapters[key]
         return adapters["pypdf"]

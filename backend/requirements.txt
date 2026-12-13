@@ -3,6 +3,7 @@ uvicorn[standard]
 python-dotenv
 python-multipart
 pypdf
+pymupdf
 openai
 pytest
 httpx

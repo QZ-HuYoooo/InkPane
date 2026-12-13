@@ -9,7 +9,18 @@ from typing import Any
 
 from backend.schemas import BlocksDocument, BlockType
 
-NUMBERED_HEADING_RE = re.compile(r"^(?:\d+(?:\.\d+)*\.?|[IVXLCM]+\.)\s+\S+")
+NUMBERED_HEADING_RE = re.compile(
+    r"^(?:[IVXLCM]+\.|[A-Z]\.|\d+(?:\.\d+)*\.?)\s+[A-Za-z][A-Za-z0-9\s\-:,/()]{1,80}$"
+)
+DATE_LINE_RE = re.compile(
+    r"^\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b",
+    re.IGNORECASE,
+)
+RUNNING_HEADER_RE = re.compile(
+    r"^(?:\d+\s+)?(?:IEEE|ACM|SPRINGER|ELSEVIER)\b.*\b(?:VOL\.|NO\.|TRANSACTIONS|JOURNAL|LETTERS)\b",
+    re.IGNORECASE,
+)
 COMMON_SECTION_HEADINGS: frozenset[str] = frozenset(
     {
         "abstract",
@@ -105,16 +116,27 @@ def distribute_bboxes(lengths: list[int]) -> list[tuple[float, float, float, flo
 def is_heading_line(line: str) -> bool:
     """Heuristically detect numbered, uppercase, or standard academic section headings."""
     stripped = line.strip()
-    if not stripped or len(stripped) > 100:
+    if not stripped or len(stripped) > 95:
         return False
     if stripped.startswith("$$") or stripped.endswith("$$"):
+        return False
+    if DATE_LINE_RE.match(stripped) or RUNNING_HEADER_RE.match(stripped):
+        return False
+    if any(op in stripped for op in ("=", "+", "≤", "≥", "∈", "∑")):
         return False
     if stripped.lower().rstrip(":") in COMMON_SECTION_HEADINGS:
         return True
     if NUMBERED_HEADING_RE.match(stripped) and not stripped.endswith("."):
         return True
     letters = [ch for ch in stripped if ch.isalpha()]
-    return len(letters) >= 3 and len(stripped) <= 70 and stripped == stripped.upper()
+    words = [w for w in stripped.split() if any(ch.isalpha() for ch in w)]
+    return (
+        len(letters) >= 5
+        and len(words) >= 2
+        and len(stripped) <= 65
+        and stripped == stripped.upper()
+        and not stripped.endswith(".")
+    )
 
 
 def classify_paragraph(text: str) -> BlockType:
