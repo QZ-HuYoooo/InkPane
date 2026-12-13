@@ -15,8 +15,8 @@ export interface BoardSnippet {
 }
 
 const THEME_STORAGE_KEY = 'inkpane-theme';
-const MIN_ZOOM = 60;
-const MAX_ZOOM = 180;
+const MIN_ZOOM = 50;
+const MAX_ZOOM = 250;
 const ZOOM_STEP = 10;
 
 function readInitialTheme(): ThemeMode {
