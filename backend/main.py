@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
-from backend.config import settings
+from backend.config import get_settings, settings
 from backend.db import check_db_health, init_db
+from backend.routers.papers import router as papers_router
+from backend.services.mock_seed import ensure_mock_paper
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize local runtime directories and SQLite schema on startup."""
+    """Initialize local runtime directories, SQLite schema, and optional mock paper."""
     init_db()
+    if os.getenv("INKPANE_SEED_MOCK", "1") != "0":
+        ensure_mock_paper()
     yield
 
 
@@ -33,6 +39,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(papers_router)
+
 
 @app.get("/api/health")
 def health_check() -> dict[str, str]:
@@ -44,3 +52,18 @@ def health_check() -> dict[str, str]:
         "app": "InkPane",
         "database": "ready",
     }
+
+
+@app.api_route("/static/papers/{paper_id}/{asset_path:path}", methods=["GET", "HEAD"])
+def serve_paper_asset(paper_id: str, asset_path: str) -> FileResponse:
+    """Serve extracted paper assets with strict path-traversal protection."""
+    base_dir = get_settings().papers_dir.resolve()
+    paper_dir = (base_dir / paper_id).resolve()
+    if not paper_dir.is_relative_to(base_dir) or paper_dir == base_dir:
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    resolved = (paper_dir / asset_path).resolve()
+    if not resolved.is_relative_to(paper_dir) or not resolved.is_file():
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    return FileResponse(resolved)
