@@ -98,43 +98,105 @@ function utf8ToBase64(str: string): string {
   return btoa(binary);
 }
 
-export function renderEquationToBinaryFile(
-  rawLatex: string,
+const MATH_TOKEN_RE =
+  /(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$|(?<!\\)\\\[([\s\S]+?)(?<!\\)\\\]|(?<!\\)\\\(([\s\S]+?)(?<!\\)\\\)|(?<!\\)\$([^\s$](?:[^$\n]*?[^\s$])?)(?<!\\)\$/g;
+
+export function hasLatexMath(text: string): boolean {
+  MATH_TOKEN_RE.lastIndex = 0;
+  return MATH_TOKEN_RE.test(text);
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatProseHtml(raw: string): string {
+  const escaped = escapeHtml(raw)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br/>');
+  return escaped;
+}
+
+function renderRichMathHtml(rawText: string, isEquationBlock: boolean): string {
+  if (isEquationBlock) {
+    const latex = stripLatexDelimiters(rawText);
+    const mathml = katex.renderToString(latex, {
+      displayMode: true,
+      output: 'mathml',
+      throwOnError: false,
+    });
+    return `<div style="text-align:center;">${mathml}</div>`;
+  }
+
+  MATH_TOKEN_RE.lastIndex = 0;
+  let html = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = MATH_TOKEN_RE.exec(rawText)) !== null) {
+    if (match.index > lastIndex) {
+      html += formatProseHtml(rawText.slice(lastIndex, match.index));
+    }
+    const displayLatex = match[1] ?? match[2];
+    const inlineLatex = match[3] ?? match[4];
+    const isDisplay = displayLatex !== undefined;
+    const latex = (displayLatex ?? inlineLatex ?? '').trim();
+    const mathml = katex.renderToString(latex, {
+      displayMode: isDisplay,
+      output: 'mathml',
+      throwOnError: false,
+    });
+    html += isDisplay
+      ? `<div style="margin:6px 0;text-align:center;">${mathml}</div>`
+      : `<span style="display:inline-block;vertical-align:middle;margin:0 2px;">${mathml}</span>`;
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < rawText.length) {
+    html += formatProseHtml(rawText.slice(lastIndex));
+  }
+  return html;
+}
+
+export function renderRichMathToBinaryFile(
+  rawText: string,
   fileId: string,
   theme: ThemeMode,
+  isEquationBlock = false,
 ): ResolvedBoardImage {
-  const latex = stripLatexDelimiters(rawLatex);
-  const mathml = katex.renderToString(latex, {
-    displayMode: true,
-    output: 'mathml',
-    throwOnError: false,
-  });
+  const html = renderRichMathHtml(rawText.trim(), isEquationBlock);
+  const fontSize = isEquationBlock ? 20 : 16;
+  const maxWidth = isEquationBlock ? 640 : 480;
+  const textColor = theme === 'dark' ? '#E6E8EC' : '#111827';
+  const fontFamily =
+    "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif";
 
   const probe = document.createElement('div');
   probe.style.cssText =
-    'position:fixed;left:-99999px;top:-99999px;visibility:hidden;font-size:20px;padding:14px 20px;display:inline-block;line-height:1.4;';
-  probe.innerHTML = mathml;
+    `position:fixed;left:-99999px;top:-99999px;visibility:hidden;max-width:${maxWidth}px;` +
+    `width:max-content;font-size:${fontSize}px;line-height:1.65;font-family:${fontFamily};` +
+    'padding:6px 8px;box-sizing:border-box;word-wrap:break-word;overflow-wrap:break-word;';
+  probe.innerHTML = html;
   document.body.appendChild(probe);
 
   let width = 240;
-  let height = 72;
+  let height = 56;
   try {
     const rect = probe.getBoundingClientRect();
-    width = Math.max(120, Math.min(680, Math.ceil(rect.width) + 8));
-    height = Math.max(56, Math.min(360, Math.ceil(rect.height) + 8));
+    width = Math.max(80, Math.min(680, Math.ceil(rect.width) + 8));
+    height = Math.max(36, Math.min(720, Math.ceil(rect.height) + 8));
   } finally {
     probe.remove();
   }
 
-  const bgColor = theme === 'dark' ? '#1A1C20' : '#FFFFFF';
-  const borderColor = theme === 'dark' ? '#2A2D35' : '#E5E7EB';
-  const textColor = theme === 'dark' ? '#E6E8EC' : '#111827';
-
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
-    `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="6" fill="${bgColor}" stroke="${borderColor}" stroke-width="1"/>` +
     `<foreignObject x="0" y="0" width="${width}" height="${height}">` +
-    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:${textColor};font-size:20px;line-height:1.4;box-sizing:border-box;padding:12px 18px;overflow:hidden;">${mathml}</div>` +
+    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;color:${textColor};font-size:${fontSize}px;line-height:1.65;font-family:${fontFamily};box-sizing:border-box;padding:6px 8px;word-wrap:break-word;overflow-wrap:break-word;">${html}</div>` +
     `</foreignObject>` +
     `</svg>`;
 
@@ -174,18 +236,21 @@ export async function resolveBoardSnippets(
         );
         continue;
       } catch {
-        // Fall back to text card if image fails to load
+        // Fall back to math/text rendering if image fails to load
       }
-    } else if (snippet.blockType === 'equation') {
+    }
+
+    const isEquationBlock = snippet.blockType === 'equation';
+    if (isEquationBlock || hasLatexMath(snippet.text)) {
       try {
-        const resolved = renderEquationToBinaryFile(snippet.text, fileId, theme);
+        const resolved = renderRichMathToBinaryFile(snippet.text, fileId, theme, isEquationBlock);
         files.push(resolved.file);
         elements.push(
           ...buildImageSnippetElement(snippet, fileId, resolved.width, resolved.height, slot),
         );
         continue;
       } catch {
-        // Fall back to text card if equation SVG render fails
+        // Fall back to plain text element if SVG render fails
       }
     }
 
