@@ -1,5 +1,10 @@
 import { convertToExcalidrawElements, getSceneVersion } from '@excalidraw/excalidraw';
-import type { ExcalidrawElement, OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
+import type {
+  ExcalidrawElement,
+  FileId,
+  OrderedExcalidrawElement,
+} from '@excalidraw/excalidraw/element/types';
+import type { BinaryFiles } from '@excalidraw/excalidraw/types';
 import type { BoardSnippet, ThemeMode } from '../store/useReaderStore';
 
 export interface AnchorCustomData {
@@ -37,13 +42,35 @@ export function sanitizeAppState(
   return result;
 }
 
+export function pruneUnusedFiles(
+  elements: readonly ExcalidrawElement[],
+  files: BinaryFiles | undefined,
+): Record<string, unknown> {
+  if (!files) return {};
+  const referenced = new Set<string>();
+  for (const el of elements) {
+    if (!el.isDeleted && el.type === 'image' && el.fileId) {
+      referenced.add(el.fileId);
+    }
+  }
+  const pruned: Record<string, unknown> = {};
+  for (const id of referenced) {
+    if (files[id]) {
+      pruned[id] = files[id];
+    }
+  }
+  return pruned;
+}
+
 export function buildSaveSignature(
   elements: readonly ExcalidrawElement[],
   appState: Record<string, unknown>,
+  files?: BinaryFiles,
 ): string {
   const version = getSceneVersion(elements);
   const safeState = sanitizeAppState(appState);
-  return `${version}:${JSON.stringify(safeState)}`;
+  const fileKeys = files ? Object.keys(pruneUnusedFiles(elements, files)).sort() : [];
+  return `${version}:${fileKeys.length}:${fileKeys.join(',')}:${JSON.stringify(safeState)}`;
 }
 
 export function extractAnchorFromSelection(
@@ -71,6 +98,54 @@ function formatSnippetText(rawText: string): string {
   return `${normalized.slice(0, MAX_SNIPPET_CHARS - 1).trimEnd()}…`;
 }
 
+function computeSlotPosition(slot: number): { x: number; y: number } {
+  const col = slot % 3;
+  const row = Math.floor(slot / 3);
+  return {
+    x: 80 + col * 340 + (slot % 2) * 16,
+    y: 96 + row * 220 + (slot % 3) * 12,
+  };
+}
+
+export function buildImageSnippetElement(
+  snippet: BoardSnippet,
+  fileId: string,
+  width: number,
+  height: number,
+  slot: number,
+): OrderedExcalidrawElement[] {
+  const { x, y } = computeSlotPosition(slot);
+  const anchorData: AnchorCustomData = {
+    paperId: snippet.paperId,
+    blockId: snippet.blockId,
+    page: snippet.page,
+  };
+
+  const generated = convertToExcalidrawElements([
+    {
+      type: 'image',
+      x,
+      y,
+      width,
+      height,
+      fileId: fileId as FileId,
+      status: 'saved',
+      customData: anchorData,
+    },
+  ]);
+
+  return generated.map(
+    (el) =>
+      ({
+        ...el,
+        customData: anchorData,
+        fileId: fileId as FileId,
+        status: 'saved',
+        scale: [1, 1] as [number, number],
+      }) as OrderedExcalidrawElement,
+  );
+}
+
 export function buildSnippetElements(
   snippets: BoardSnippet[],
   slotOffset: number,
@@ -83,10 +158,7 @@ export function buildSnippetElements(
 
   snippets.forEach((snippet, index) => {
     const slot = slotOffset + index;
-    const col = slot % 3;
-    const row = Math.floor(slot / 3);
-    const x = 80 + col * 340 + (slot % 2) * 16;
-    const y = 96 + row * 220 + (slot % 3) * 12;
+    const { x, y } = computeSlotPosition(slot);
 
     const body = formatSnippetText(snippet.text);
     const cardText = body;

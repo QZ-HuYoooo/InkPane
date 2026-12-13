@@ -174,6 +174,8 @@ export function CleanReader({ mode = 'translation' }: CleanReaderProps) {
         blockId: block.block_id,
         page: block.page,
         text: displaySnippet,
+        blockType: block.type,
+        imagePath: block.image_path,
       });
     },
     [paperContent, enqueueBoardSnippet],

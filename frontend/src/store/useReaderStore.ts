@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { PaperContent, PaperSummary } from '../types/paper';
+import type { BlockType, PaperContent, PaperSummary } from '../types/paper';
 
 export type ThemeMode = 'dark' | 'light';
 export type PaneView = 'pdf' | 'source' | 'translation' | 'whiteboard';
@@ -12,6 +12,8 @@ export interface BoardSnippet {
   blockId: string;
   page: number;
   text: string;
+  blockType?: BlockType;
+  imagePath?: string | null;
 }
 
 const THEME_STORAGE_KEY = 'inkpane-theme';

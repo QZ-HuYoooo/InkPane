@@ -2,12 +2,14 @@ export interface BoardResponse {
   paper_id: string;
   elements: Record<string, unknown>[];
   app_state: Record<string, unknown>;
+  files?: Record<string, unknown>;
   updated_at: string | null;
 }
 
 export interface SaveBoardPayload {
   elements: unknown[];
   app_state: Record<string, unknown>;
+  files?: Record<string, unknown>;
 }
 
 export async function fetchBoard(
