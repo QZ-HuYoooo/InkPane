@@ -4,9 +4,9 @@ A local-first, open-source academic paper reader designed for reading STEM PDFs 
 
 ## Core Capabilities
 
-- **Flexible Dual-Pane Workspace**: Independently switch left and right panes between **PDF Original**, **Clean Translation**, and **Excalidraw Whiteboard**, or collapse into single-pane mode.
+- **Flexible Dual-Pane Workspace**: Independently switch left and right panes between **PDF Original** (`PDF`), **Transcribed Source** (`原文`), **Clean Translation** (`译文`), and **Excalidraw Whiteboard** (`白板`), or collapse into single-pane mode.
 - **Formula-Safe Translation**: On-demand lazy paragraph translation (`IntersectionObserver`) that masks LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) before calling any OpenAI-compatible LLM and caches results in SQLite.
-- **Instant Word & Phrase Lookup**: Select any word or phrase in the PDF or Clean Translation pane for instant local ECDICT SQLite lookup with contextual LLM fallback.
+- **Instant Word & Phrase Lookup**: Select any word or phrase in PDF, Source, or Translation panes for instant offline lookup via the built-in fixed academic dictionary (or an optional custom ECDICT SQLite database) with contextual LLM fallback.
 - **Automatic Glossary Extraction**: Extracts acronyms (`Full Name (ACRONYM)`) with inline dotted-underline hover tooltips and a searchable, collapsible right drawer.
 - **Anchored Excalidraw Whiteboard**: Freeform whiteboard synced with the global Day/Night theme, auto-saved per paper, supporting **Send to Whiteboard** (`[P.x #block_id]`) and **Jump to Source**.
 - **Day / Night Swiss Minimalist UI**: Calm dual-theme interface (`#FFFFFF` Day / `#121316` Night) synced across reader, PDF low-glare filter, and Excalidraw.
@@ -37,15 +37,17 @@ INKPANE_DATA_DIR=./data
 # INKPANE_PDF_PARSER=auto
 ```
 
-### 2. Local Dictionary Setup (ECDICT — Optional, Recommended)
+### 2. Local Dictionary (Built-in Out of the Box + Optional ECDICT Swap)
 
-For instant offline single-word lookup in the floating `LookupPopover`, download the SQLite database from [skywind3000/ECDICT](https://github.com/skywind3000/ECDICT) (release asset `ecdict-sqlite-28.zip`), extract `stardict.db`, and place it at:
+InkPane ships with a **built-in fixed academic English–Chinese dictionary** (`backend/data/builtin_dict.json`) so single-word lookup works immediately offline with zero setup.
+
+If you want to swap in a larger full dictionary later, download `ecdict-sqlite-28.zip` from [skywind3000/ECDICT](https://github.com/skywind3000/ECDICT), extract `stardict.db`, and place it at:
 
 ```text
 data/ecdict.db
 ```
 
-> If `data/ecdict.db` is not present, InkPane falls back cleanly to your configured LLM or displays a helpful setup hint without crashing.
+(Or point `ECDICT_DB_PATH` in `.env` to your custom SQLite file. InkPane checks your custom ECDICT first, then falls back to the built-in dictionary, then your configured LLM.)
 
 ### 3. Optional Advanced PDF Parsers (MinerU / Marker)
 
