@@ -98,7 +98,7 @@ class WordLookupResponse(BaseModel):
     phonetic: str = ""
     pos: str = ""
     meaning: str
-    source: Literal["ecdict", "builtin", "llm", "fallback"]
+    source: Literal["ecdict", "builtin", "cache", "llm", "fallback"]
     note: str | None = None
 
 

@@ -11,6 +11,7 @@ interface LookupPopoverProps {
 const SOURCE_LABELS: Record<WordLookupResponse['source'], string> = {
   ecdict: 'ECDICT',
   builtin: '内置词典',
+  cache: '本地缓存',
   llm: 'LLM',
   fallback: '本地提示',
 };

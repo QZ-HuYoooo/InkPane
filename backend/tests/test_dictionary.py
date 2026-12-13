@@ -202,3 +202,24 @@ def test_lookup_local_word_prioritizes_ecdict_over_builtin(tmp_path: Path) -> No
     assert fallback_builtin is not None
     assert fallback_builtin[1] == "builtin"
     assert "湍流" in fallback_builtin[0].meaning
+
+
+def test_lookup_strips_smart_quotes_and_possessives(tmp_path: Path) -> None:
+    db_path = _create_test_ecdict(tmp_path / "ecdict.db")
+
+    quoted = lookup_ecdict("“spectral”,", db_path=db_path)
+    assert quoted is not None
+    assert quoted.word == "spectral"
+
+    possessive_ascii = lookup_ecdict("operator's", db_path=db_path)
+    assert possessive_ascii is not None
+    assert possessive_ascii.word == "operator"
+
+    possessive_unicode = lookup_ecdict("operator’s", db_path=db_path)
+    assert possessive_unicode is not None
+    assert possessive_unicode.word == "operator"
+
+    builtin_possessive = lookup_builtin_dict("“manifold’s”")
+    assert builtin_possessive is not None
+    assert builtin_possessive.word == "manifold"
+    assert "流形" in builtin_possessive.meaning

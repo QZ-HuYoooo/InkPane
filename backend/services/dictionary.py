@@ -32,7 +32,7 @@ _TRANSLATION_POS_RE = re.compile(
     re.IGNORECASE,
 )
 
-_STRIP_CHARS = " \t\n\r.,;:!?\"'()[]{}<>"
+_STRIP_CHARS = " \t\n\r.,;:!?\"'“”‘’()[]{}<>"
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,9 @@ def _stem_candidates(word: str) -> list[str]:
     def _add(stem: str) -> None:
         if len(stem) >= 2 and stem != lower and stem not in candidates:
             candidates.append(stem)
+
+    if (lower.endswith("'s") or lower.endswith("’s")) and len(lower) > 3:
+        _add(lower[:-2])
 
     if lower.endswith("ies") and len(lower) > 4:
         _add(lower[:-3] + "y")

@@ -198,3 +198,101 @@ def test_translate_word_builtin_ecdict_fallback_and_llm(tmp_path, monkeypatch) -
         assert phrase_body["source"] == "llm"
         assert phrase_body["is_single_word"] is False
         assert phrase_body["meaning"] == "稀疏谱注意力"
+
+
+def test_translate_word_punctuation_and_possessive_hit_local_without_llm(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LLM_API_KEY", "sk-test-key")
+    monkeypatch.delenv("ECDICT_DB_PATH", raising=False)
+
+    ecdict_path = tmp_path / "ecdict.db"
+    _create_temp_ecdict(ecdict_path)
+    with sqlite3.connect(ecdict_path) as conn:
+        conn.execute(
+            "INSERT INTO stardict (word, phonetic, definition, translation, pos, exchange) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("system", "ˈsɪstəm", "a set of connected things", "n. 系统；体系", "n:100", ""),
+        )
+        conn.execute(
+            "INSERT INTO stardict (word, phonetic, definition, translation, pos, exchange) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("in general", "", "usually", "通常；一般而言", "", ""),
+        )
+        conn.commit()
+
+    llm_calls = 0
+
+    def _fail_if_called(*_args, **_kwargs):
+        nonlocal llm_calls
+        llm_calls += 1
+        raise AssertionError("LLM should not be called for local dictionary hits")
+
+    monkeypatch.setattr("backend.routers.translate.lookup_with_llm", _fail_if_called)
+
+    with TestClient(app) as client:
+        for query, expected_source, expected_substr in (
+            ("manifold.", "builtin", "流形"),
+            ("(gradient),", "builtin", "梯度"),
+            ("“convergence”", "builtin", "收敛"),
+            ("system's", "ecdict", "系统"),
+            ("system’s", "ecdict", "系统"),
+        ):
+            resp = client.get("/api/translate/word", params={"q": query})
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["source"] == expected_source
+            assert body["is_single_word"] is True
+            assert expected_substr in body["meaning"]
+
+        phrase_resp = client.get("/api/translate/word", params={"q": "in general."})
+        assert phrase_resp.status_code == 200
+        phrase_body = phrase_resp.json()
+        assert phrase_body["source"] == "ecdict"
+        assert phrase_body["is_single_word"] is False
+        assert "通常" in phrase_body["meaning"]
+
+    assert llm_calls == 0
+
+
+def test_translate_word_caches_llm_result_in_sqlite(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LLM_API_KEY", "sk-test-key")
+    monkeypatch.delenv("ECDICT_DB_PATH", raising=False)
+
+    llm_calls = 0
+
+    def _fake_llm_lookup(query: str, context: str = "", settings=None) -> dict[str, str]:
+        nonlocal llm_calls
+        llm_calls += 1
+        return {
+            "phonetic": "/ˈkwɒntəm/",
+            "pos": "phrase",
+            "meaning": "量子神经算子",
+        }
+
+    monkeypatch.setattr("backend.routers.translate.lookup_with_llm", _fake_llm_lookup)
+
+    with TestClient(app) as client:
+        first = client.get(
+            "/api/translate/word",
+            params={"q": "Quantum Neural Operator", "context": "We study QNO."},
+        )
+        assert first.status_code == 200
+        first_body = first.json()
+        assert first_body["source"] == "llm"
+        assert first_body["meaning"] == "量子神经算子"
+        assert llm_calls == 1
+
+        # Second lookup (different case / punctuation / extra spaces) hits SQLite word_cache.
+        second = client.get(
+            "/api/translate/word",
+            params={"q": "  quantum   neural operator. "},
+        )
+        assert second.status_code == 200
+        second_body = second.json()
+        assert second_body["source"] == "cache"
+        assert second_body["meaning"] == "量子神经算子"
+        assert second_body["phonetic"] == "/ˈkwɒntəm/"
+        assert llm_calls == 1

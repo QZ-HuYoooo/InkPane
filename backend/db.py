@@ -52,6 +52,16 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS word_cache (
+        query_key TEXT PRIMARY KEY,
+        query TEXT,
+        phonetic TEXT,
+        pos TEXT,
+        meaning TEXT,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
 )
 
 
