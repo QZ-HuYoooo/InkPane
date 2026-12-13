@@ -188,9 +188,19 @@ export function CleanReaderBlock({
       {block.type === 'equation' && (
         <div className="relative my-1 overflow-x-auto text-center">
           <div className="mb-1 flex justify-end">{renderWhiteboardButton()}</div>
-          <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS}>
-            {formatEquationMarkdown(block.raw_text)}
-          </ReactMarkdown>
+          {block.image_path ? (
+            <div className="flex justify-center rounded border border-border/70 bg-canvas px-4 py-3">
+              <img
+                src={block.image_path}
+                alt={block.raw_text || 'Equation'}
+                className="max-h-[260px] max-w-full object-contain dark:invert dark:hue-rotate-180"
+              />
+            </div>
+          ) : (
+            <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS}>
+              {formatEquationMarkdown(block.raw_text)}
+            </ReactMarkdown>
+          )}
         </div>
       )}
 
@@ -215,13 +225,30 @@ export function CleanReaderBlock({
       {block.type === 'table' && (
         <div>
           <div className="mb-1 flex justify-end">{renderWhiteboardButton()}</div>
-          <ReactMarkdown
-            remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={REHYPE_PLUGINS}
-            components={tableComponents}
-          >
-            {block.raw_text}
-          </ReactMarkdown>
+          {block.image_path ? (
+            <figure className="my-1">
+              <div className="flex justify-center rounded border border-border bg-canvas p-3">
+                <img
+                  src={block.image_path}
+                  alt={block.raw_text || 'Table'}
+                  className="max-h-[480px] max-w-full object-contain dark:invert dark:hue-rotate-180"
+                />
+              </div>
+              {block.raw_text && (
+                <figcaption className="mt-2 text-center text-xs leading-relaxed text-muted">
+                  {block.raw_text}
+                </figcaption>
+              )}
+            </figure>
+          ) : (
+            <ReactMarkdown
+              remarkPlugins={REMARK_PLUGINS}
+              rehypePlugins={REHYPE_PLUGINS}
+              components={tableComponents}
+            >
+              {block.raw_text}
+            </ReactMarkdown>
+          )}
         </div>
       )}
     </section>
