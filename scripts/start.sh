@@ -10,11 +10,34 @@ BACKEND_HOST="${INKPANE_BACKEND_HOST:-127.0.0.1}"
 BACKEND_PORT="${INKPANE_BACKEND_PORT:-8000}"
 FRONTEND_HOST="${INKPANE_FRONTEND_HOST:-127.0.0.1}"
 FRONTEND_PORT="${INKPANE_FRONTEND_PORT:-5173}"
+AUTO_OPEN="${INKPANE_OPEN_BROWSER:-1}"
+
+for arg in "$@"; do
+  case "$arg" in
+    --no-open)
+      AUTO_OPEN=0
+      ;;
+    --open)
+      AUTO_OPEN=1
+      ;;
+    -h|--help)
+      echo "Usage: ./scripts/start.sh [--open | --no-open]"
+      echo "  --open      Automatically open InkPane in the default browser (default)"
+      echo "  --no-open   Start services without opening a browser"
+      exit 0
+      ;;
+    *)
+      echo "[InkPane] Unknown option: $arg (use --help for usage)" >&2
+      exit 1
+      ;;
+  esac
+done
 
 BACKEND_PID_FILE="$RUN_DIR/backend.pid"
 FRONTEND_PID_FILE="$RUN_DIR/frontend.pid"
 BACKEND_LOG="$RUN_DIR/backend.log"
 FRONTEND_LOG="$RUN_DIR/frontend.log"
+FRONTEND_URL="http://${FRONTEND_HOST}:${FRONTEND_PORT}"
 
 is_running() {
   local pid_file="$1"
@@ -26,6 +49,36 @@ is_running() {
     fi
   fi
   return 1
+}
+
+wait_for_url() {
+  local url="$1"
+  local attempts=20
+  if ! command -v curl >/dev/null 2>&1; then
+    sleep 2
+    return 0
+  fi
+  while [[ "$attempts" -gt 0 ]]; do
+    if curl -fsS --max-time 1 "$url" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+    attempts=$((attempts - 1))
+  done
+  return 0
+}
+
+open_browser() {
+  local url="$1"
+  if command -v xdg-open >/dev/null 2>&1; then
+    nohup xdg-open "$url" >/dev/null 2>&1 &
+  elif command -v open >/dev/null 2>&1; then
+    open "$url" >/dev/null 2>&1 &
+  elif command -v wslview >/dev/null 2>&1; then
+    wslview "$url" >/dev/null 2>&1 &
+  else
+    echo "[InkPane] Could not detect a browser opener; please open $url manually."
+  fi
 }
 
 if [[ ! -x "$UVICORN_BIN" ]]; then
@@ -65,7 +118,7 @@ if is_running "$FRONTEND_PID_FILE"; then
   echo "[InkPane] Frontend is already running (PID $(cat "$FRONTEND_PID_FILE"))."
 else
   rm -f "$FRONTEND_PID_FILE"
-  echo "[InkPane] Starting Vite frontend on http://${FRONTEND_HOST}:${FRONTEND_PORT} ..."
+  echo "[InkPane] Starting Vite frontend on ${FRONTEND_URL} ..."
   (
     cd "$FRONTEND_DIR"
     nohup npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" \
@@ -90,9 +143,14 @@ if [[ "$FAILED" -ne 0 ]]; then
   exit 1
 fi
 
+if [[ "$AUTO_OPEN" == "1" ]]; then
+  wait_for_url "$FRONTEND_URL"
+  open_browser "$FRONTEND_URL"
+fi
+
 echo ""
 echo "[InkPane] Services started:"
-echo "  Frontend : http://${FRONTEND_HOST}:${FRONTEND_PORT}"
+echo "  Frontend : ${FRONTEND_URL}"
 echo "  Backend  : http://${BACKEND_HOST}:${BACKEND_PORT}/docs"
 echo "  Logs     : $BACKEND_LOG | $FRONTEND_LOG"
 echo "  Stop all : ./scripts/stop.sh"

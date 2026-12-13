@@ -85,6 +85,7 @@ Open http://127.0.0.1:5173 in your browser.
 
 ```bash
 # Start both backend (http://127.0.0.1:8000/docs) and frontend (http://127.0.0.1:5173)
+# Automatically opens InkPane in your default browser (pass --no-open to skip)
 ./scripts/start.sh
 
 # Stop both backend and frontend
