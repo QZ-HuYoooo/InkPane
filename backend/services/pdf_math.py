@@ -17,9 +17,9 @@ _UNICODE_MATH: dict[str, str] = {
         "Ξ:Xi Π:Pi Σ:Sigma Υ:Upsilon Φ:Phi Ψ:Psi Ω:Omega ∈:in ∉:notin ≤:le ≥:ge ⪯:preceq "
         "⪰:succeq ≠:neq ≈:approx ≜:triangleq ×:times ·:cdot ±:pm ∀:forall ∃:exists ∑:sum "
         "∏:prod ∫:int ∞:infty →:to ⇒:Rightarrow ⊆:subseteq ⊂:subset ∪:cup ∩:cap ∅:emptyset "
-        "⊥:perp ∇:nabla ∂:partial"
+        "⊥:perp ∇:nabla ∂:partial ⟨:langle ⟩:rangle"
     ).split())},
-    "∥": r"\|", "⊺": r"^\top", "∗": r"^*", "−": "-",
+    "∥": r"\|", "⊺": r"\top", "∗": "*", "−": "-",
 }
 _ELSEVIER_MAPS: dict[str, dict[str, str]] = {
     "AdvP4C4E74": {"¼": "=", "½": "[", "\x02": "]", "ð": "(", "Þ": ")", "j": "|", "\\": r"\cap", "8": r"\forall"},
@@ -106,18 +106,29 @@ def _extract_spans(raw_dict: dict[str, Any]) -> list[_Span]:
 
 
 def _cluster_visual_lines(spans: list[_Span], body_size: float) -> list[list[_Span]]:
+    normal = [s for s in spans if body_size * 0.8 <= s.size < body_size * 1.5]
+    extras = [s for s in spans if not (body_size * 0.8 <= s.size < body_size * 1.5)]
     clusters: list[list[_Span]] = []
-    for sp in sorted(spans, key=lambda s: (s.y_center, s.origin_y, s.x0)):
+    for sp in sorted(normal, key=lambda s: (s.y_center, s.origin_y, s.x0)):
+        best_idx, best_dist = -1, float("inf")
+        for idx, cl in enumerate(clusters):
+            base_y = _weighted_median([(c.origin_y, max(1, len(c.text.strip()))) for c in cl], cl[0].origin_y)
+            dist = abs(sp.origin_y - base_y)
+            if dist <= body_size * 0.45 and dist < best_dist:
+                best_idx, best_dist = idx, dist
+        (clusters[best_idx].append(sp) if best_idx >= 0 else clusters.append([sp]))
+    for sp in sorted(extras, key=lambda s: (s.y_center, s.origin_y, s.x0)):
         best_idx, best_dist = -1, float("inf")
         for idx, cl in enumerate(clusters):
             core = [c for c in cl if body_size * 0.8 <= c.size < body_size * 1.5] or cl
             base_y = _weighted_median([(c.origin_y, max(1, len(c.text.strip()))) for c in core], core[0].origin_y)
             cy0, cy1 = min(c.y0 for c in core), max(c.y1 for c in core)
             overlap = min(sp.y1, cy1) - max(sp.y0, cy0)
-            dist = abs(sp.origin_y - base_y)
-            if (overlap > max(1e-3, min(sp.y1 - sp.y0, cy1 - cy0)) * 0.15 or dist <= body_size * 0.65) and dist < best_dist:
+            dist = abs(sp.y0 - cy0) if sp.size >= body_size * 1.5 else abs(sp.origin_y - base_y)
+            if (overlap > 0.0 or dist <= body_size * 0.65) and dist < best_dist:
                 best_idx, best_dist = idx, dist
         (clusters[best_idx].append(sp) if best_idx >= 0 else clusters.append([sp]))
+    clusters.sort(key=lambda cl: min(c.y0 for c in cl))
     for cl in clusters:
         cl.sort(key=lambda s: (s.x0, s.y0))
     return clusters
@@ -178,7 +189,11 @@ def _attach_scripts(tokens: list[_Token], formula_mode: bool) -> list[_Token]:
                 merged.append(_Token(script_txt, True, True, False)); continue
             if sups == ["\u00af"] and not subs and len(prev.text) == 1 and prev.text.isalpha():
                 prev.text = rf"\bar{{{prev.text}}}"; prev.is_math = True; continue
-            prev.text += (f"_{{{''.join(subs)}}}" if subs else "") + (f"^{{{''.join(sups)}}}" if sups else "")
+            if sups == ["\u02c6"] and not subs and (len(prev.text) == 1 and prev.text.isalpha() or prev.text.startswith("\\")):
+                prev.text = rf"\hat{{{prev.text}}}"; prev.is_math = True; continue
+            sub_s = "".join(subs).lstrip("_")
+            sup_s = "".join(sups).lstrip("^")
+            prev.text += (f"_{{{sub_s}}}" if sub_s else "") + (f"^{{{sup_s}}}" if sup_s else "")
             prev.is_math = True; continue
         merged.append(tokens[i]); i += 1
     return merged
@@ -262,7 +277,12 @@ def _render_prose_line(tokens: list[_Token]) -> str:
 
 
 def _clean_combining_neq(text: str) -> str:
-    return re.sub(r"\u0338\s*=", r" \\neq ", text).replace("\u0338", "")
+    text = re.sub(r"\u0338\s*=", r" \\neq ", text).replace("\u0338", "")
+    text = re.sub(r"\u02c6\s*(\\[A-Za-z]+|[A-Za-z])", r"\\hat{\1}", text)
+    text = re.sub(r"([A-Za-z])\s*\u02c6", r"\\hat{\1}", text)
+    text = re.sub(r"\u00af\s*(\\[A-Za-z]+|[A-Za-z])", r"\\bar{\1}", text)
+    text = re.sub(r"([A-Za-z])\s*\u00af", r"\\bar{\1}", text)
+    return text.replace("\u02c6", "").replace("\u00af", "")
 
 
 def reconstruct_block_text(raw_dict: dict[str, Any], body_size: float) -> str:
@@ -275,7 +295,13 @@ def reconstruct_block_text(raw_dict: dict[str, Any], body_size: float) -> str:
 
 def _has_vertical_stack(spans: list[_Span], body_size: float) -> bool:
     main = [s for s in spans if s.size >= body_size * 0.55]
-    return any(min(a.x1, b.x1) - max(a.x0, b.x0) > 8.0 and abs(a.y_center - b.y_center) > body_size * 0.85 for i, a in enumerate(main) for b in main[i + 1 :])
+    return any(
+        (a.size >= body_size * 0.85 or b.size >= body_size * 0.85)
+        and min(a.x1, b.x1) - max(a.x0, b.x0) > 5.0
+        and abs(a.y_center - b.y_center) > body_size * 0.62
+        for i, a in enumerate(main)
+        for b in main[i + 1 :]
+    )
 
 
 def reconstruct_formula_block(raw_dict: dict[str, Any], body_size: float) -> tuple[str, bool]:
