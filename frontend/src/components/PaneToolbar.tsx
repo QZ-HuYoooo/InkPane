@@ -9,12 +9,14 @@ import { type PaneView, useReaderStore } from '../store/useReaderStore';
 
 const VIEW_OPTIONS: { value: PaneView; label: string }[] = [
   { value: 'pdf', label: 'PDF' },
+  { value: 'source', label: '原文' },
   { value: 'translation', label: '译文' },
   { value: 'whiteboard', label: '白板' },
 ];
 
-const VIEW_TITLES: Record<PaneView, string> = {
+const VIEW_LABELS: Record<PaneView, string> = {
   pdf: 'PDF Original',
+  source: 'Transcribed Source',
   translation: 'Clean Translation',
   whiteboard: 'Whiteboard',
 };
@@ -87,8 +89,8 @@ export function PaneToolbar() {
 
   const activePrimaryLabel =
     collapsedPane === 'left'
-      ? VIEW_TITLES[rightPaneView]
-      : VIEW_TITLES[leftPaneView];
+      ? VIEW_LABELS[rightPaneView]
+      : VIEW_LABELS[leftPaneView];
 
   const handleLeftViewChange = (view: PaneView) => {
     setLeftPaneView(view);

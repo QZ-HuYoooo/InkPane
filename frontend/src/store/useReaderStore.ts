@@ -2,8 +2,8 @@ import { create } from 'zustand';
 import type { PaperContent, PaperSummary } from '../types/paper';
 
 export type ThemeMode = 'dark' | 'light';
-export type PaneView = 'pdf' | 'translation' | 'whiteboard';
-export type SyncSource = 'pdf' | 'translation' | 'glossary' | 'whiteboard' | null;
+export type PaneView = 'pdf' | 'source' | 'translation' | 'whiteboard';
+export type SyncSource = 'pdf' | 'source' | 'translation' | 'glossary' | 'whiteboard' | null;
 export type CollapsedPane = 'left' | 'right' | null;
 
 export interface BoardSnippet {
@@ -259,9 +259,15 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
   jumpFromWhiteboard: (blockId, page) =>
     set((state) => {
       const leftHasReader =
-        state.collapsedPane !== 'left' && state.leftPaneView !== 'whiteboard';
+        state.collapsedPane !== 'left' &&
+        (state.leftPaneView === 'pdf' ||
+          state.leftPaneView === 'source' ||
+          state.leftPaneView === 'translation');
       const rightHasReader =
-        state.collapsedPane !== 'right' && state.rightPaneView !== 'whiteboard';
+        state.collapsedPane !== 'right' &&
+        (state.rightPaneView === 'pdf' ||
+          state.rightPaneView === 'source' ||
+          state.rightPaneView === 'translation');
       const needsReaderPane = !leftHasReader && !rightHasReader;
 
       return {
@@ -271,7 +277,7 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
         currentPage: page,
         ...(needsReaderPane
           ? {
-              leftPaneView: 'pdf' as PaneView,
+              leftPaneView: 'translation' as PaneView,
               collapsedPane: state.collapsedPane === 'left' ? null : state.collapsedPane,
             }
           : {}),

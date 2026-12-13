@@ -26,6 +26,7 @@ function getHeadingClass(text: string, isFirstBlock: boolean): string {
 }
 
 interface CleanReaderBlockProps {
+  mode?: 'source' | 'translation';
   block: Block;
   isFirstBlock: boolean;
   isActive: boolean;
@@ -44,6 +45,7 @@ interface CleanReaderBlockProps {
 }
 
 export function CleanReaderBlock({
+  mode = 'translation',
   block,
   isFirstBlock,
   isActive,
@@ -60,9 +62,11 @@ export function CleanReaderBlock({
   onRequestTranslate,
   onSendToWhiteboard,
 }: CleanReaderBlockProps) {
-  const hasTranslation = Boolean(translated && translated.trim().length > 0);
+  const isSourceMode = mode === 'source';
+  const hasTranslation = !isSourceMode && Boolean(translated && translated.trim().length > 0);
   const displaySnippet =
     hasTranslation && !isPeeking && translated ? translated : block.raw_text;
+  const headingText = hasTranslation && translated ? translated : block.raw_text;
 
   const renderWhiteboardButton = () => (
     <button
@@ -82,6 +86,7 @@ export function CleanReaderBlock({
   );
 
   const renderStatusControl = (compactHeading: boolean) => {
+    if (isSourceMode) return null;
     if (hasTranslation) {
       if (compactHeading) return null;
       return (
@@ -148,13 +153,13 @@ export function CleanReaderBlock({
     >
       {block.type === 'heading' && (
         <div className="flex items-start justify-between gap-2">
-          <div className={getHeadingClass(translated ?? block.raw_text, isFirstBlock)}>
+          <div className={getHeadingClass(headingText, isFirstBlock)}>
             <ReactMarkdown
               remarkPlugins={REMARK_PLUGINS}
               rehypePlugins={REHYPE_PLUGINS}
               components={headingComponents}
             >
-              {(translated ?? block.raw_text).replace(/^#+\s*/, '')}
+              {headingText.replace(/^#+\s*/, '')}
             </ReactMarkdown>
           </div>
           <div className="mt-1 flex shrink-0 items-center gap-1">

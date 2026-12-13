@@ -10,6 +10,7 @@ interface LookupPopoverProps {
 
 const SOURCE_LABELS: Record<WordLookupResponse['source'], string> = {
   ecdict: 'ECDICT',
+  builtin: '内置词典',
   llm: 'LLM',
   fallback: '本地提示',
 };
@@ -121,12 +122,18 @@ export function LookupPopover({ containerRef }: LookupPopoverProps) {
       showFeedback('请先选择论文');
       return;
     }
-    const blockId = activeBlockId ?? paperContent?.blocks[0]?.block_id ?? 'p1_b1';
+    const targetPage = anchor.page ?? currentPage;
+    const blockId =
+      anchor.blockId ??
+      paperContent?.blocks.find((b) => b.page === targetPage)?.block_id ??
+      activeBlockId ??
+      paperContent?.blocks[0]?.block_id ??
+      `p${targetPage}_b1`;
     const text = `${anchor.query}${meaningText ? `\n${meaningText}` : ''}`;
     enqueueBoardSnippet({
       paperId: selectedPaperId,
       blockId,
-      page: currentPage,
+      page: targetPage,
       text,
     });
     showFeedback('已发送到白板');

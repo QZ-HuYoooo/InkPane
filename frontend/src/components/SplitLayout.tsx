@@ -15,8 +15,10 @@ function renderPaneView(view: PaneView) {
   switch (view) {
     case 'pdf':
       return <PdfViewer />;
+    case 'source':
+      return <CleanReader key="source" mode="source" />;
     case 'translation':
-      return <CleanReader />;
+      return <CleanReader key="translation" mode="translation" />;
     case 'whiteboard':
       return <Whiteboard />;
   }
