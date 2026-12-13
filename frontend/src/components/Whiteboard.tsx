@@ -158,7 +158,11 @@ export function Whiteboard() {
     if (!excalidrawAPI || !selectedPaperId || !loadedBoard || loadedBoard.paper_id !== selectedPaperId) return;
     let cancelled = false;
     void (async () => {
-      const res = await syncBoardMediaTheme(excalidrawAPI.getSceneElements(), theme);
+      const res = await syncBoardMediaTheme(
+        excalidrawAPI.getSceneElements(),
+        excalidrawAPI.getFiles(),
+        theme,
+      );
       if (cancelled || loadedPaperIdRef.current !== selectedPaperId) return;
       const needsBgFix =
         excalidrawAPI.getAppState().viewBackgroundColor?.toLowerCase() === '#121316';
