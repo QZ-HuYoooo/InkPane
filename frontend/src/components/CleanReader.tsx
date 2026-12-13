@@ -22,6 +22,7 @@ export function CleanReader({ mode = 'translation' }: CleanReaderProps) {
   const translatingBlocks = useReaderStore((s) => s.translatingBlocks);
   const translationErrors = useReaderStore((s) => s.translationErrors);
   const llmUnconfigured = useReaderStore((s) => s.llmUnconfigured);
+  const openSettings = useReaderStore((s) => s.openSettings);
   const selectBlock = useReaderStore((s) => s.selectBlock);
   const setCurrentPage = useReaderStore((s) => s.setCurrentPage);
   const enqueueBoardSnippet = useReaderStore((s) => s.enqueueBoardSnippet);
@@ -207,16 +208,25 @@ export function CleanReader({ mode = 'translation' }: CleanReaderProps) {
         {isTranslationMode && llmUnconfigured && !dismissedLlmNotice && (
           <div className="flex items-center justify-between gap-2 border-t border-border bg-surface px-6 py-1 text-[11px] text-muted">
             <span className="truncate">
-              未配置 LLM_API_KEY，当前显示原文；在 .env 中配置后可点击重试翻译
+              未配置翻译 API，当前显示原文；配置后即可自动翻译
             </span>
-            <button
-              type="button"
-              aria-label="关闭提示"
-              onClick={() => setDismissedLlmNotice(true)}
-              className="shrink-0 rounded p-0.5 text-muted hover:text-ink"
-            >
-              <X className="h-3 w-3" />
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={openSettings}
+                className="rounded border border-border bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:border-accent"
+              >
+                前往设置
+              </button>
+              <button
+                type="button"
+                aria-label="关闭提示"
+                onClick={() => setDismissedLlmNotice(true)}
+                className="rounded p-0.5 text-muted hover:text-ink"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
           </div>
         )}
       </div>

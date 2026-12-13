@@ -49,6 +49,7 @@ interface ReaderState {
   zoom: number;
   pdfInvertInDark: boolean;
   isGlossaryOpen: boolean;
+  isSettingsOpen: boolean;
   glossaryQuery: string;
   papers: PaperSummary[];
   selectedPaperId: string | null;
@@ -76,6 +77,9 @@ interface ReaderState {
   togglePdfInvertInDark: () => void;
   toggleGlossary: () => void;
   setGlossaryOpen: (open: boolean) => void;
+  openSettings: () => void;
+  closeSettings: () => void;
+  toggleSettings: () => void;
   setGlossaryQuery: (query: string) => void;
   setPapers: (papers: PaperSummary[]) => void;
   addPaper: (paper: PaperSummary) => void;
@@ -105,6 +109,7 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
   zoom: 100,
   pdfInvertInDark: true,
   isGlossaryOpen: true,
+  isSettingsOpen: false,
   glossaryQuery: '',
   papers: [],
   selectedPaperId: null,
@@ -153,6 +158,9 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
     set((state) => ({ pdfInvertInDark: !state.pdfInvertInDark })),
   toggleGlossary: () => set((state) => ({ isGlossaryOpen: !state.isGlossaryOpen })),
   setGlossaryOpen: (isGlossaryOpen) => set({ isGlossaryOpen }),
+  openSettings: () => set({ isSettingsOpen: true }),
+  closeSettings: () => set({ isSettingsOpen: false }),
+  toggleSettings: () => set((state) => ({ isSettingsOpen: !state.isSettingsOpen })),
   setGlossaryQuery: (glossaryQuery) => set({ glossaryQuery }),
   setPapers: (papers) => set({ papers }),
 
