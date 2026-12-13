@@ -47,6 +47,16 @@ npm run dev
 
 Open http://localhost:5173 in your browser.
 
+### 4. One-Click Startup Scripts
+
+```bash
+# Terminal 1 — Backend (http://127.0.0.1:8000/docs)
+./scripts/start-backend.sh
+
+# Terminal 2 — Frontend (http://127.0.0.1:5173)
+./scripts/start-frontend.sh
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
