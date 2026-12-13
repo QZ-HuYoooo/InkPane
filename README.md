@@ -81,15 +81,17 @@ npm run dev
 
 Open http://127.0.0.1:5173 in your browser.
 
-### 6. One-Click Startup Scripts
+### 6. One-Click Start & Stop Scripts
 
 ```bash
-# Terminal 1 — Backend (http://127.0.0.1:8000/docs)
-./scripts/start-backend.sh
+# Start both backend (http://127.0.0.1:8000/docs) and frontend (http://127.0.0.1:5173)
+./scripts/start.sh
 
-# Terminal 2 — Frontend (http://127.0.0.1:5173)
-./scripts/start-frontend.sh
+# Stop both backend and frontend
+./scripts/stop.sh
 ```
+
+Runtime PIDs and logs are stored under `data/run/` (gitignored).
 
 ## Running Tests & Checks
 
