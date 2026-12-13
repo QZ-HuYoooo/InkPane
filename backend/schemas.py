@@ -116,3 +116,41 @@ class BoardResponse(BaseModel):
     elements: list[dict[str, Any]] = Field(default_factory=list)
     app_state: dict[str, Any] = Field(default_factory=dict)
     updated_at: str | None = None
+
+
+class LlmSettingsResponse(BaseModel):
+    """Sanitized runtime LLM translation configuration returned to the client."""
+
+    configured: bool
+    has_api_key: bool
+    api_key_masked: str
+    base_url: str
+    model: str
+    source: Literal["database", "env", "none"]
+    updated_at: str | None = None
+
+
+class LlmSettingsUpdateRequest(BaseModel):
+    """Partial update payload for persisting runtime LLM settings in SQLite."""
+
+    api_key: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    clear_api_key: bool = False
+
+
+class LlmTestRequest(BaseModel):
+    """Optional override fields for testing an OpenAI-compatible LLM endpoint."""
+
+    api_key: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+
+
+class LlmTestResponse(BaseModel):
+    """Connectivity test result for an OpenAI-compatible LLM configuration."""
+
+    ok: bool
+    message: str
+    latency_ms: int = 0
+    model: str = ""

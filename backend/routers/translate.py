@@ -178,7 +178,7 @@ def translate_word(
         query=query,
         is_single_word=is_single,
         pos="phrase" if not is_single else "",
-        meaning="未配置 LLM_API_KEY，请在 .env 中配置以启用语境短语翻译。",
+        meaning="未配置 LLM_API_KEY，请在设置页面或 .env 中配置翻译 API 以启用语境短语翻译。",
         source="fallback",
         note="llm_not_configured",
     )
