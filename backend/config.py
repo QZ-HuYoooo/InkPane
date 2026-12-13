@@ -41,6 +41,7 @@ class Settings:
     llm_model: str
     data_dir: Path
     db_path: Path
+    ecdict_db_path: Path
     papers_dir: Path
     cors_origins: list[str]
 
@@ -54,6 +55,7 @@ def get_settings() -> Settings:
         llm_model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
         data_dir=data_dir,
         db_path=data_dir / "app.db",
+        ecdict_db_path=data_dir / "ecdict.db",
         papers_dir=data_dir / "papers",
         cors_origins=_parse_cors_origins(os.getenv("BACKEND_CORS_ORIGINS")),
     )
