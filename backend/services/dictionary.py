@@ -1,11 +1,14 @@
-"""Offline ECDICT SQLite dictionary lookup service."""
+"""Offline ECDICT SQLite and built-in academic dictionary lookup service."""
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from backend.config import get_settings
 
@@ -187,3 +190,67 @@ def lookup_ecdict(word: str, db_path: Path | None = None) -> DictEntry | None:
     finally:
         if conn is not None:
             conn.close()
+
+
+@lru_cache(maxsize=8)
+def _load_builtin_dict(resolved_path: str) -> dict[str, dict[str, str]]:
+    """Load and cache a JSON built-in dictionary keyed by lowercase word."""
+    try:
+        raw = json.loads(Path(resolved_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    entries: dict[str, dict[str, str]] = {}
+    for key, val in raw.items():
+        if isinstance(key, str) and isinstance(val, dict):
+            entries[key.lower()] = {
+                "phonetic": str(val.get("phonetic", "")),
+                "pos": str(val.get("pos", "")),
+                "meaning": str(val.get("meaning", "")),
+            }
+    return entries
+
+
+def lookup_builtin_dict(word: str, dict_path: Path | None = None) -> DictEntry | None:
+    """Look up an English word in the bundled academic JSON dictionary."""
+    cleaned = _normalize_word(word)
+    if not cleaned:
+        return None
+
+    target_path = dict_path if dict_path is not None else get_settings().builtin_dict_path
+    if not target_path.is_file():
+        return None
+
+    entries = _load_builtin_dict(str(target_path.resolve()))
+    if not entries:
+        return None
+
+    candidates = [cleaned.lower(), *_stem_candidates(cleaned)]
+    for candidate in candidates:
+        item = entries.get(candidate)
+        if item is not None:
+            return DictEntry(
+                word=candidate,
+                phonetic=_format_phonetic(item.get("phonetic")),
+                pos=item.get("pos", "").strip(),
+                meaning=item.get("meaning", "").strip(),
+            )
+    return None
+
+
+def lookup_local_word(
+    word: str,
+    ecdict_path: Path | None = None,
+    builtin_path: Path | None = None,
+) -> tuple[DictEntry, Literal["ecdict", "builtin"]] | None:
+    """Look up a word locally, prioritizing user-provided ECDICT over built-in dict."""
+    ecdict_entry = lookup_ecdict(word, db_path=ecdict_path)
+    if ecdict_entry is not None:
+        return ecdict_entry, "ecdict"
+
+    builtin_entry = lookup_builtin_dict(word, dict_path=builtin_path)
+    if builtin_entry is not None:
+        return builtin_entry, "builtin"
+
+    return None

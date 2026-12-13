@@ -139,17 +139,31 @@ def test_translate_block_formula_safe_llm_and_caches_result(
         assert second.json()["translated_text"] == first_body["translated_text"]
 
 
-def test_translate_word_ecdict_fallback_and_llm(tmp_path, monkeypatch) -> None:
+def test_translate_word_builtin_ecdict_fallback_and_llm(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.delenv("ECDICT_DB_PATH", raising=False)
 
     with TestClient(app) as client:
-        # Missing ecdict.db + missing LLM key -> graceful 200 fallback
-        fallback_resp = client.get("/api/translate/word", params={"q": "heterogeneous"})
+        # Built-in academic dict works out of the box without ecdict.db or LLM_API_KEY
+        builtin_resp = client.get("/api/translate/word", params={"q": "fourier"})
+        assert builtin_resp.status_code == 200
+        builtin_body = builtin_resp.json()
+        assert builtin_body["source"] == "builtin"
+        assert builtin_body["is_single_word"] is True
+        assert "傅里叶" in builtin_body["meaning"]
+
+        builtin_het = client.get("/api/translate/word", params={"q": "heterogeneous"})
+        assert builtin_het.status_code == 200
+        assert builtin_het.json()["source"] == "builtin"
+        assert "异构" in builtin_het.json()["meaning"]
+
+        # Unknown single word without ecdict.db or LLM_API_KEY -> graceful 200 fallback
+        fallback_resp = client.get("/api/translate/word", params={"q": "quuxblargle"})
         assert fallback_resp.status_code == 200
         assert fallback_resp.json()["source"] == "fallback"
 
-        # Add local ecdict.db -> instant local lookup
+        # Add local ecdict.db -> takes priority over built-in dict
         _create_temp_ecdict(tmp_path / "ecdict.db")
         ecdict_resp = client.get("/api/translate/word", params={"q": "Heterogeneous"})
         assert ecdict_resp.status_code == 200

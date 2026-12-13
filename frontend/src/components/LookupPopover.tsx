@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { Check, Copy, Loader2, MessageSquarePlus, Pin } from 'lucide-react';
 import { lookupWord, type WordLookupResponse } from '../api/translate';
 import { useTextSelection } from '../hooks/useTextSelection';
+import { useReaderStore } from '../store/useReaderStore';
 
 interface LookupPopoverProps {
   containerRef: RefObject<HTMLElement | null>;
@@ -9,6 +10,7 @@ interface LookupPopoverProps {
 
 const SOURCE_LABELS: Record<WordLookupResponse['source'], string> = {
   ecdict: 'ECDICT',
+  builtin: '内置词典',
   llm: 'LLM',
   fallback: '本地提示',
 };
@@ -32,6 +34,12 @@ export function LookupPopover({ containerRef }: LookupPopoverProps) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const selectedPaperId = useReaderStore((s) => s.selectedPaperId);
+  const activeBlockId = useReaderStore((s) => s.activeBlockId);
+  const paperContent = useReaderStore((s) => s.paperContent);
+  const currentPage = useReaderStore((s) => s.currentPage);
+  const enqueueBoardSnippet = useReaderStore((s) => s.enqueueBoardSnippet);
 
   const clearTimer = useCallback(() => {
     if (feedbackTimerRef.current !== null) {
@@ -109,6 +117,28 @@ export function LookupPopover({ containerRef }: LookupPopoverProps) {
       .catch(() => showFeedback('复制失败'));
   };
 
+  const handleSendToWhiteboard = () => {
+    if (!selectedPaperId) {
+      showFeedback('请先选择论文');
+      return;
+    }
+    const targetPage = anchor.page ?? currentPage;
+    const blockId =
+      anchor.blockId ??
+      paperContent?.blocks.find((b) => b.page === targetPage)?.block_id ??
+      activeBlockId ??
+      paperContent?.blocks[0]?.block_id ??
+      `p${targetPage}_b1`;
+    const text = `${anchor.query}${meaningText ? `\n${meaningText}` : ''}`;
+    enqueueBoardSnippet({
+      paperId: selectedPaperId,
+      blockId,
+      page: targetPage,
+      text,
+    });
+    showFeedback('已发送到白板');
+  };
+
   return (
     <div
       ref={popoverRef}
@@ -174,7 +204,7 @@ export function LookupPopover({ containerRef }: LookupPopoverProps) {
         </button>
         <button
           type="button"
-          onClick={() => showFeedback('白板锚点将在 Phase 4 启用')}
+          onClick={handleSendToWhiteboard}
           className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-1 text-[11px] text-ink transition-colors hover:bg-accent-tint"
         >
           <Pin className="h-3 w-3" />

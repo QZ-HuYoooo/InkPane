@@ -1,5 +1,6 @@
 # Runtime data & local databases (NEVER commit)
-data/
+/data/
+/papers/
 *.db
 *.sqlite
 *.sqlite3

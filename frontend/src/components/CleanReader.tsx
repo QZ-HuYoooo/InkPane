@@ -8,7 +8,12 @@ import type { Block, GlossaryItem } from '../types/paper';
 import { CleanReaderBlock } from './CleanReaderBlock';
 import { useGlossaryHighlighter } from './GlossaryTooltip';
 
-export function CleanReader() {
+interface CleanReaderProps {
+  mode?: 'source' | 'translation';
+}
+
+export function CleanReader({ mode = 'translation' }: CleanReaderProps) {
+  const isTranslationMode = mode === 'translation';
   const paperContent = useReaderStore((s) => s.paperContent);
   const activeBlockId = useReaderStore((s) => s.activeBlockId);
   const syncSource = useReaderStore((s) => s.syncSource);
@@ -19,6 +24,7 @@ export function CleanReader() {
   const llmUnconfigured = useReaderStore((s) => s.llmUnconfigured);
   const selectBlock = useReaderStore((s) => s.selectBlock);
   const setCurrentPage = useReaderStore((s) => s.setCurrentPage);
+  const enqueueBoardSnippet = useReaderStore((s) => s.enqueueBoardSnippet);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const suppressObserverUntilRef = useRef<number>(0);
@@ -27,8 +33,8 @@ export function CleanReader() {
 
   const { requestTranslate } = useLazyTranslation(
     containerRef,
-    paperContent?.paper_id ?? null,
-    paperContent?.blocks ?? [],
+    isTranslationMode ? (paperContent?.paper_id ?? null) : null,
+    isTranslationMode ? (paperContent?.blocks ?? []) : [],
   );
 
   useEffect(() => {
@@ -108,7 +114,7 @@ export function CleanReader() {
 
   // Sync scroll when another pane or glossary triggers a block jump
   useEffect(() => {
-    if (!activeBlockId || syncSource === 'translation') return;
+    if (!activeBlockId || syncSource === mode) return;
     const container = containerRef.current;
     if (!container) return;
     suppressObserverUntilRef.current = Date.now() + 700;
@@ -116,7 +122,7 @@ export function CleanReader() {
       `[data-block-id="${CSS.escape(activeBlockId)}"]`,
     );
     target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [activeBlockId, syncSource, syncNonce]);
+  }, [activeBlockId, syncSource, syncNonce, mode]);
 
   // Observe visible blocks to update currentPage on scroll
   useEffect(() => {
@@ -150,14 +156,27 @@ export function CleanReader() {
   const handleBlockClick = useCallback(
     (block: Block) => {
       if (window.getSelection()?.toString().trim()) return;
-      selectBlock(block.block_id, 'translation', block.page);
+      selectBlock(block.block_id, mode, block.page);
     },
-    [selectBlock],
+    [selectBlock, mode],
   );
 
   const togglePeek = useCallback((blockId: string) => {
     setPeekOriginals((prev) => ({ ...prev, [blockId]: !prev[blockId] }));
   }, []);
+
+  const handleSendToWhiteboard = useCallback(
+    (block: Block, displaySnippet: string) => {
+      if (!paperContent) return;
+      enqueueBoardSnippet({
+        paperId: paperContent.paper_id,
+        blockId: block.block_id,
+        page: block.page,
+        text: displaySnippet,
+      });
+    },
+    [paperContent, enqueueBoardSnippet],
+  );
 
   if (!paperContent) {
     return (
@@ -177,13 +196,15 @@ export function CleanReader() {
       <div className="sticky top-0 z-10 border-b border-border bg-canvas">
         <div className="flex items-center justify-between px-6 py-1.5">
           <span className="text-[11px] font-medium tracking-wide text-muted">
-            Clean Translation / 译文
+            {isTranslationMode
+              ? 'Clean Translation / 译文'
+              : 'Transcribed Source / 英文原文'}
           </span>
           <span className="text-[11px] tabular-nums text-muted">
             {paperContent.blocks.length} blocks
           </span>
         </div>
-        {llmUnconfigured && !dismissedLlmNotice && (
+        {isTranslationMode && llmUnconfigured && !dismissedLlmNotice && (
           <div className="flex items-center justify-between gap-2 border-t border-border bg-surface px-6 py-1 text-[11px] text-muted">
             <span className="truncate">
               未配置 LLM_API_KEY，当前显示原文；在 .env 中配置后可点击重试翻译
@@ -207,20 +228,28 @@ export function CleanReader() {
         {paperContent.blocks.map((block, index) => (
           <CleanReaderBlock
             key={block.block_id}
+            mode={mode}
             block={block}
             isFirstBlock={index === 0}
             isActive={activeBlockId === block.block_id}
-            translated={paperContent.translations[block.block_id]}
-            isPeeking={Boolean(peekOriginals[block.block_id])}
-            isTranslating={Boolean(translatingBlocks[block.block_id])}
-            blockError={translationErrors[block.block_id]}
-            llmUnconfigured={llmUnconfigured}
+            translated={
+              isTranslationMode ? paperContent.translations[block.block_id] : undefined
+            }
+            isPeeking={isTranslationMode && Boolean(peekOriginals[block.block_id])}
+            isTranslating={
+              isTranslationMode && Boolean(translatingBlocks[block.block_id])
+            }
+            blockError={
+              isTranslationMode ? translationErrors[block.block_id] : undefined
+            }
+            llmUnconfigured={isTranslationMode && llmUnconfigured}
             headingComponents={headingComponents}
             proseComponents={proseComponents}
             tableComponents={tableComponents}
             onSelect={handleBlockClick}
             onTogglePeek={togglePeek}
             onRequestTranslate={requestTranslate}
+            onSendToWhiteboard={handleSendToWhiteboard}
           />
         ))}
       </article>

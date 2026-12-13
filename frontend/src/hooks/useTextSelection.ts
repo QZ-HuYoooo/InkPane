@@ -6,6 +6,8 @@ export interface SelectionAnchor {
   left: number;
   top: number;
   placement: 'below' | 'above';
+  blockId?: string;
+  page?: number;
 }
 
 const MAX_QUERY_LEN = 240;
@@ -18,6 +20,36 @@ function isIgnoredTarget(node: Node | null): boolean {
   return Boolean(
     el?.closest('input, textarea, button, select, [contenteditable="true"]'),
   );
+}
+
+function extractAnchorLocation(node: Node | null): {
+  blockId?: string;
+  page?: number;
+} {
+  const el = node instanceof Element ? node : node?.parentElement ?? null;
+  if (!el) return {};
+
+  const blockEl = el.closest<HTMLElement>('[data-block-id]');
+  if (blockEl) {
+    const blockId = blockEl.getAttribute('data-block-id') ?? undefined;
+    const pageAttr = blockEl.getAttribute('data-page');
+    const parsedPage = pageAttr ? Number(pageAttr) : NaN;
+    return {
+      blockId,
+      page: Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : undefined,
+    };
+  }
+
+  const pdfPageEl = el.closest<HTMLElement>('[data-pdf-page]');
+  if (pdfPageEl) {
+    const pageAttr = pdfPageEl.getAttribute('data-pdf-page');
+    const parsedPage = pageAttr ? Number(pageAttr) : NaN;
+    return {
+      page: Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : undefined,
+    };
+  }
+
+  return {};
 }
 
 function extractContext(anchorNode: Node | null, query: string): string {
@@ -95,12 +127,20 @@ export function useTextSelection(
         ? Math.max(VIEWPORT_MARGIN, rect.top - 8)
         : Math.min(window.innerHeight - VIEWPORT_MARGIN, rect.bottom + 8);
 
+      const location = extractAnchorLocation(selection.anchorNode);
+      const fallbackLocation =
+        location.blockId || location.page
+          ? location
+          : extractAnchorLocation(range.commonAncestorContainer);
+
       setAnchor({
         query,
         context: extractContext(selection.anchorNode, query),
         left,
         top,
         placement: placeAbove ? 'above' : 'below',
+        blockId: fallbackLocation.blockId,
+        page: fallbackLocation.page,
       });
     },
     [containerRef, popoverRef, clearAnchor],

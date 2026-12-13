@@ -22,7 +22,7 @@ from backend.schemas import (
     TranslateBlockResponse,
     WordLookupResponse,
 )
-from backend.services.dictionary import lookup_ecdict
+from backend.services.dictionary import lookup_local_word
 from backend.services.translator import (
     LLMNotConfiguredError,
     LLMTranslationError,
@@ -119,7 +119,7 @@ def translate_word(
     q: str = Query(..., min_length=1, max_length=300),
     context: str = Query("", max_length=500),
 ) -> WordLookupResponse:
-    """Look up a single word via local ECDICT SQLite, falling back to LLM."""
+    """Look up a single word via local ECDICT/built-in dict, falling back to LLM."""
     query = q.strip()
     if not query:
         raise HTTPException(status_code=400, detail="Query must not be empty")
@@ -128,15 +128,20 @@ def translate_word(
     cfg = get_settings()
 
     if is_single:
-        entry = lookup_ecdict(query, db_path=cfg.ecdict_db_path)
-        if entry is not None:
+        local_hit = lookup_local_word(
+            query,
+            ecdict_path=cfg.ecdict_db_path,
+            builtin_path=cfg.builtin_dict_path,
+        )
+        if local_hit is not None:
+            entry, source = local_hit
             return WordLookupResponse(
                 query=query,
                 is_single_word=True,
                 phonetic=entry.phonetic,
                 pos=entry.pos,
                 meaning=entry.meaning,
-                source="ecdict",
+                source=source,
             )
 
     if is_llm_configured(cfg):

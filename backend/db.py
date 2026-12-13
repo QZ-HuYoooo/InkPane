@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -202,3 +203,51 @@ def upsert_translation(
             (paper_id, block_id, translated_text),
         )
         conn.commit()
+
+
+def get_board(paper_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    """Return the persisted Excalidraw board state for a paper, or None if absent."""
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(
+            """
+            SELECT elements_json, app_state_json, updated_at
+            FROM boards
+            WHERE paper_id = ?
+            """,
+            (paper_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    elements = json.loads(row["elements_json"]) if row["elements_json"] else []
+    app_state = json.loads(row["app_state_json"]) if row["app_state_json"] else {}
+    return {
+        "elements": list(elements),
+        "app_state": dict(app_state),
+        "updated_at": str(row["updated_at"]),
+    }
+
+
+def upsert_board(
+    paper_id: str,
+    elements: list[dict[str, Any]],
+    app_state: dict[str, Any],
+    db_path: Path | None = None,
+) -> str:
+    """Insert or update a paper's Excalidraw board JSON and return the ISO timestamp."""
+    elements_payload = json.dumps(elements, ensure_ascii=False)
+    app_state_payload = json.dumps(app_state, ensure_ascii=False)
+    updated_at = datetime.now(timezone.utc).isoformat()
+    with closing(get_connection(db_path)) as conn:
+        conn.execute(
+            """
+            INSERT INTO boards (paper_id, elements_json, app_state_json, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(paper_id) DO UPDATE SET
+                elements_json = excluded.elements_json,
+                app_state_json = excluded.app_state_json,
+                updated_at = excluded.updated_at
+            """,
+            (paper_id, elements_payload, app_state_payload, updated_at),
+        )
+        conn.commit()
+    return updated_at

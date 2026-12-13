@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from backend.services.dictionary import DictEntry, lookup_ecdict
+from backend.services.dictionary import (
+    DictEntry,
+    lookup_builtin_dict,
+    lookup_ecdict,
+    lookup_local_word,
+)
 
 
 def _create_test_ecdict(db_path: Path) -> Path:
@@ -148,3 +153,52 @@ def test_lookup_unknown_empty_and_corrupted_db(tmp_path: Path) -> None:
     empty_sqlite = tmp_path / "empty.db"
     sqlite3.connect(str(empty_sqlite)).close()
     assert lookup_ecdict("spectral", db_path=empty_sqlite) is None
+
+
+def test_lookup_builtin_dict_exact_case_and_inflections(tmp_path: Path) -> None:
+    exact = lookup_builtin_dict("fourier")
+    assert exact is not None
+    assert exact.word == "fourier"
+    assert exact.phonetic.startswith("/")
+    assert "傅里叶" in exact.meaning
+
+    upper = lookup_builtin_dict("  HETEROGENEOUS, ")
+    assert upper is not None
+    assert upper.word == "heterogeneous"
+    assert upper.pos == "adj."
+    assert "异构" in upper.meaning
+
+    gerund = lookup_builtin_dict("accelerating")
+    assert gerund is not None
+    assert gerund.word == "accelerate"
+    assert "加速" in gerund.meaning
+
+    plural = lookup_builtin_dict("constraints")
+    assert plural is not None
+    assert plural.word == "constraint"
+    assert "约束" in plural.meaning
+
+    assert lookup_builtin_dict("totallyunknownwordxyz") is None
+    assert lookup_builtin_dict("spectral", dict_path=tmp_path / "missing.json") is None
+
+
+def test_lookup_local_word_prioritizes_ecdict_over_builtin(tmp_path: Path) -> None:
+    missing_ecdict = tmp_path / "missing_ecdict.db"
+    builtin_hit = lookup_local_word("spectral", ecdict_path=missing_ecdict)
+    assert builtin_hit is not None
+    entry, source = builtin_hit
+    assert source == "builtin"
+    assert entry.word == "spectral"
+
+    db_path = _create_test_ecdict(tmp_path / "ecdict.db")
+    ecdict_hit = lookup_local_word("spectral", ecdict_path=db_path)
+    assert ecdict_hit is not None
+    ecdict_entry, ecdict_source = ecdict_hit
+    assert ecdict_source == "ecdict"
+    assert ecdict_entry.meaning == "adj. 光谱的, 频谱的; 幽灵般的"
+
+    # Word absent from custom ecdict.db still falls back to builtin_dict.json.
+    fallback_builtin = lookup_local_word("turbulence", ecdict_path=db_path)
+    assert fallback_builtin is not None
+    assert fallback_builtin[1] == "builtin"
+    assert "湍流" in fallback_builtin[0].meaning

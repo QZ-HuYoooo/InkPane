@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 from backend.main import app
 from backend.schemas import PaperContentResponse, PaperSummary
@@ -27,19 +28,30 @@ def test_ensure_mock_paper_is_idempotent_and_creates_artifacts(
     blocks_path = paper_dir / "blocks.json"
     glossary_path = paper_dir / "glossary.json"
     fig_path = paper_dir / "images" / "fig1.svg"
+    pdf_path = paper_dir / "original.pdf"
 
     assert blocks_path.is_file()
     assert glossary_path.is_file()
     assert fig_path.is_file()
+    assert pdf_path.is_file()
     assert "<svg" in fig_path.read_text(encoding="utf-8")
 
-    # Modify blocks.json sentinel to verify second call does not overwrite existing data.
+    reader = PdfReader(str(pdf_path))
+    assert len(reader.pages) == 3
+    assert "Sparse Spectral Attention" in (reader.pages[0].extract_text() or "")
+    assert "CFL" in (reader.pages[1].extract_text() or "")
+    assert "Navier-Stokes" in (reader.pages[2].extract_text() or "")
+
+    # Remove original.pdf and modify blocks.json sentinel to verify second call
+    # preserves blocks.json while backfilling missing original.pdf.
+    pdf_path.unlink()
     sentinel = '{"sentinel": true}'
     blocks_path.write_text(sentinel, encoding="utf-8")
     second_id = ensure_mock_paper(data_dir)
 
     assert second_id == MOCK_PAPER_ID
     assert blocks_path.read_text(encoding="utf-8") == sentinel
+    assert pdf_path.is_file()
 
 
 def test_list_papers_returns_seeded_paper(
@@ -129,6 +141,10 @@ def test_static_paper_asset_serving_and_traversal_protection(
         assert ok_resp.status_code == 200
         assert ok_resp.headers["content-type"].startswith("image/svg+xml")
         assert "<svg" in ok_resp.text
+
+        pdf_resp = client.get(f"/static/papers/{MOCK_PAPER_ID}/original.pdf")
+        assert pdf_resp.status_code == 200
+        assert pdf_resp.content.startswith(b"%PDF-")
 
         traversal_paths = [
             f"/static/papers/{MOCK_PAPER_ID}/%2e%2e/%2e%2e/app.db",

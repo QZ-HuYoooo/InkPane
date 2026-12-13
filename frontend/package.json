@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
     "katex": "^0.19.1",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",

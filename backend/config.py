@@ -9,6 +9,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+BUILTIN_DICT_PATH = Path(__file__).resolve().parent / "data" / "builtin_dict.json"
 DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
     "http://localhost:5173",
     "http://127.0.0.1:5173",
@@ -20,6 +21,15 @@ load_dotenv(REPO_ROOT / ".env", override=False)
 
 def _resolve_data_dir(raw_path: str | None) -> Path:
     path = Path(raw_path or "./data")
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    return path.resolve()
+
+
+def _resolve_ecdict_path(raw_path: str | None, data_dir: Path) -> Path:
+    if not raw_path or not raw_path.strip():
+        return data_dir / "ecdict.db"
+    path = Path(raw_path.strip())
     if not path.is_absolute():
         path = REPO_ROOT / path
     return path.resolve()
@@ -42,6 +52,7 @@ class Settings:
     data_dir: Path
     db_path: Path
     ecdict_db_path: Path
+    builtin_dict_path: Path
     papers_dir: Path
     cors_origins: list[str]
 
@@ -55,7 +66,8 @@ def get_settings() -> Settings:
         llm_model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
         data_dir=data_dir,
         db_path=data_dir / "app.db",
-        ecdict_db_path=data_dir / "ecdict.db",
+        ecdict_db_path=_resolve_ecdict_path(os.getenv("ECDICT_DB_PATH"), data_dir),
+        builtin_dict_path=BUILTIN_DICT_PATH,
         papers_dir=data_dir / "papers",
         cors_origins=_parse_cors_origins(os.getenv("BACKEND_CORS_ORIGINS")),
     )
