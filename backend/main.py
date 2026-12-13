@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 
 from backend.config import get_settings, settings
 from backend.db import check_db_health, init_db
+from backend.routers.board import router as board_router
 from backend.routers.papers import router as papers_router
 from backend.routers.translate import router as translate_router
 from backend.services.mock_seed import ensure_mock_paper
@@ -40,6 +41,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(board_router)
 app.include_router(papers_router)
 app.include_router(translate_router)
 

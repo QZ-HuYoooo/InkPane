@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -100,3 +100,19 @@ class WordLookupResponse(BaseModel):
     meaning: str
     source: Literal["ecdict", "llm", "fallback"]
     note: str | None = None
+
+
+class BoardUpdateRequest(BaseModel):
+    """Request payload for saving Excalidraw whiteboard state."""
+
+    elements: list[dict[str, Any]] = Field(default_factory=list)
+    app_state: dict[str, Any] = Field(default_factory=dict)
+
+
+class BoardResponse(BaseModel):
+    """Persisted Excalidraw whiteboard state for a paper."""
+
+    paper_id: str
+    elements: list[dict[str, Any]] = Field(default_factory=list)
+    app_state: dict[str, Any] = Field(default_factory=dict)
+    updated_at: str | None = None
