@@ -89,9 +89,12 @@ export function buildSnippetElements(
     const y = 96 + row * 220 + (slot % 3) * 12;
 
     const body = formatSnippetText(snippet.text);
-    const cardText = `[P.${snippet.page} #${snippet.blockId}]\n\n${body}`;
-    const approxLines = Math.max(4, Math.ceil(cardText.length / 28) + (cardText.match(/\n/g)?.length ?? 0));
-    const height = Math.max(132, Math.min(280, approxLines * 18 + 32));
+    const cardText = body;
+    const approxLines = Math.max(
+      2,
+      Math.ceil(cardText.length / 28) + (cardText.match(/\n/g)?.length ?? 0),
+    );
+    const height = Math.max(88, Math.min(260, approxLines * 20 + 28));
 
     const anchorData: AnchorCustomData = {
       paperId: snippet.paperId,
