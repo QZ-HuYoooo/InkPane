@@ -91,14 +91,14 @@ class TranslateBlockResponse(BaseModel):
 
 
 class WordLookupResponse(BaseModel):
-    """Result payload for single-word ECDICT or contextual LLM lookup."""
+    """Result payload for single-word local dictionary or contextual LLM lookup."""
 
     query: str
     is_single_word: bool
     phonetic: str = ""
     pos: str = ""
     meaning: str
-    source: Literal["ecdict", "llm", "fallback"]
+    source: Literal["ecdict", "builtin", "llm", "fallback"]
     note: str | None = None
 
 
