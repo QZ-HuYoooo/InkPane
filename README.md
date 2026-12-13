@@ -20,13 +20,17 @@ A local-first, open-source academic paper reader designed for reading STEM PDFs 
 
 ## Quick Start
 
-### 1. Environment Configuration (`.env`)
+### 1. Translation API Configuration (Settings UI or `.env`)
+
+You can configure any OpenAI-compatible translation API directly inside the app via the top-right **Settings (⚙)** button (saved locally to gitignored `data/app.db` with connection testing and provider presets — no restart required).
+
+Alternatively, you can configure defaults via `.env`:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` to configure your OpenAI-compatible LLM endpoint (optional — InkPane works offline with local ECDICT and mock/parsed paper viewing even without an API key):
+Edit `.env` to set fallback environment variables (optional — InkPane works offline with the built-in dictionary and paper viewing even without an API key):
 
 ```env
 LLM_API_KEY=sk-your-key
