@@ -107,6 +107,7 @@ class BoardUpdateRequest(BaseModel):
 
     elements: list[dict[str, Any]] = Field(default_factory=list)
     app_state: dict[str, Any] = Field(default_factory=dict)
+    files: dict[str, Any] = Field(default_factory=dict)
 
 
 class BoardResponse(BaseModel):
@@ -115,6 +116,7 @@ class BoardResponse(BaseModel):
     paper_id: str
     elements: list[dict[str, Any]] = Field(default_factory=list)
     app_state: dict[str, Any] = Field(default_factory=dict)
+    files: dict[str, Any] = Field(default_factory=dict)
     updated_at: str | None = None
 
 

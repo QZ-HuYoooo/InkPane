@@ -24,6 +24,7 @@ def read_board(paper_id: str) -> BoardResponse:
         paper_id=paper_id,
         elements=stored["elements"],
         app_state=stored["app_state"],
+        files=stored["files"],
         updated_at=stored["updated_at"],
     )
 
@@ -38,10 +39,12 @@ def save_board(paper_id: str, payload: BoardUpdateRequest) -> BoardResponse:
         paper_id=paper_id,
         elements=payload.elements,
         app_state=payload.app_state,
+        files=payload.files,
     )
     return BoardResponse(
         paper_id=paper_id,
         elements=payload.elements,
         app_state=payload.app_state,
+        files=payload.files,
         updated_at=updated_at,
     )
