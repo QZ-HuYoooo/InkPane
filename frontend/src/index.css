@@ -11,7 +11,7 @@
   --text-secondary: #6B7280;
   --accent: #111827;
   --accent-fg: #FFFFFF;
-  --accent-tint: rgba(17, 24, 39, 0.08);
+  --accent-tint: rgba(17, 24, 39, 0.07);
 }
 
 .dark {
@@ -32,6 +32,7 @@
   #root {
     height: 100%;
     margin: 0;
+    overflow: hidden;
   }
 
   body {
@@ -49,4 +50,37 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+}
+
+/* Low-glare Night mode filter for PDF pages */
+.dark .pdf-dark-filter {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.92) brightness(0.96);
+}
+
+/* Crisp KaTeX display math spacing & theme alignment */
+.katex-display {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+.katex {
+  color: var(--text-primary);
+  font-size: 1.04em;
+}
+
+/* Subtle custom scrollbars matching Swiss minimalist surface */
+.inkpane-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.inkpane-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.inkpane-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-hairline);
+  border-radius: 9999px;
 }

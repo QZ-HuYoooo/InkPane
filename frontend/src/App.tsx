@@ -1,110 +1,135 @@
-import { useEffect, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { useCallback, useEffect, useRef } from 'react';
+import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+import { fetchPaperContent, fetchPapers } from './api/papers';
+import { PaneToolbar } from './components/PaneToolbar';
+import { SplitLayout } from './components/SplitLayout';
+import { TopHeader } from './components/TopHeader';
 import { useReaderStore } from './store/useReaderStore';
-
-type HealthStatus = 'checking' | 'ok' | 'offline';
 
 export function App() {
   const theme = useReaderStore((state) => state.theme);
-  const toggleTheme = useReaderStore((state) => state.toggleTheme);
-  const [health, setHealth] = useState<HealthStatus>('checking');
+  const selectedPaperId = useReaderStore((state) => state.selectedPaperId);
+  const paperContent = useReaderStore((state) => state.paperContent);
+  const isLoadingPaper = useReaderStore((state) => state.isLoadingPaper);
+  const paperError = useReaderStore((state) => state.paperError);
+
+  const setPapers = useReaderStore((state) => state.setPapers);
+  const setSelectedPaperId = useReaderStore((state) => state.setSelectedPaperId);
+  const setPaperContent = useReaderStore((state) => state.setPaperContent);
+  const setPaperLoading = useReaderStore((state) => state.setPaperLoading);
+  const setPaperError = useReaderStore((state) => state.setPaperError);
+
+  const glossarySearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function checkHealth() {
+  const loadPapersList = useCallback(
+    async (signal?: AbortSignal) => {
+      setPaperLoading(true);
+      setPaperError(null);
       try {
-        const response = await fetch('/api/health', {
-          signal: controller.signal,
-        });
-        setHealth(response.ok ? 'ok' : 'offline');
+        const list = await fetchPapers(signal);
+        setPapers(list);
+        if (list.length > 0) {
+          const current = useReaderStore.getState().selectedPaperId;
+          if (!current || !list.some((p) => p.id === current)) {
+            setSelectedPaperId(list[0].id);
+          }
+        } else {
+          setPaperContent(null);
+          setPaperLoading(false);
+        }
       } catch (error) {
         if ((error as Error).name !== 'AbortError') {
-          setHealth('offline');
+          setPaperError(
+            error instanceof Error ? error.message : 'Unable to load papers',
+          );
+          setPaperLoading(false);
+        }
+      }
+    },
+    [setPaperContent, setPaperError, setPaperLoading, setPapers, setSelectedPaperId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadPapersList(controller.signal);
+    return () => controller.abort();
+  }, [loadPapersList]);
+
+  useEffect(() => {
+    if (!selectedPaperId) {
+      return;
+    }
+    const controller = new AbortController();
+
+    async function loadContent(paperId: string) {
+      setPaperLoading(true);
+      setPaperError(null);
+      try {
+        const content = await fetchPaperContent(paperId, controller.signal);
+        setPaperContent(content);
+      } catch (error) {
+        if ((error as Error).name !== 'AbortError') {
+          setPaperError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load paper content',
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setPaperLoading(false);
         }
       }
     }
 
-    void checkHealth();
+    void loadContent(selectedPaperId);
     return () => controller.abort();
+  }, [selectedPaperId, setPaperContent, setPaperError, setPaperLoading]);
+
+  const handleFocusGlossarySearch = useCallback(() => {
+    glossarySearchRef.current?.focus();
+    glossarySearchRef.current?.select();
   }, []);
 
-  const healthLabel =
-    health === 'ok'
-      ? 'API Ready'
-      : health === 'checking'
-        ? 'Checking API'
-        : 'API Offline';
-
-  const healthDotClass =
-    health === 'ok'
-      ? 'bg-emerald-500'
-      : health === 'checking'
-        ? 'bg-amber-400'
-        : 'bg-muted';
-
   return (
-    <div className="flex h-full flex-col bg-canvas text-ink">
-      <header className="flex h-11 shrink-0 items-center justify-between border-b border-border bg-surface px-4">
-        <div className="flex items-center gap-2.5">
-          <span className="text-sm font-semibold tracking-tight text-ink">
-            InkPane
-          </span>
-          <span className="h-3.5 w-px bg-border" aria-hidden="true" />
-          <span className="text-xs text-muted">Workspace Bootstrap</span>
-        </div>
+    <div className="flex h-full flex-col overflow-hidden bg-canvas text-ink">
+      <TopHeader onFocusGlossarySearch={handleFocusGlossarySearch} />
+      <PaneToolbar />
 
-        <div className="flex items-center gap-2">
-          <div
-            className="flex items-center gap-1.5 rounded border border-border bg-canvas px-2 py-1 text-xs text-muted"
-            role="status"
-            aria-live="polite"
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${healthDotClass}`}
-              aria-hidden="true"
-            />
-            <span>{healthLabel}</span>
+      {paperError ? (
+        <main className="flex flex-1 items-center justify-center p-6">
+          <div className="w-full max-w-md rounded border border-border bg-surface p-6 text-center">
+            <AlertCircle className="mx-auto h-5 w-5 text-muted" />
+            <h1 className="mt-3 text-sm font-semibold text-ink">
+              无法加载论文数据
+            </h1>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted">
+              {paperError}
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadPapersList()}
+              className="mt-4 inline-flex items-center gap-1.5 rounded border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-accent"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>重试</span>
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="flex h-7 w-7 items-center justify-center rounded border border-border bg-canvas text-muted transition-colors hover:text-ink"
-            aria-label={
-              theme === 'dark' ? 'Switch to Day mode' : 'Switch to Night mode'
-            }
-            title={
-              theme === 'dark' ? 'Switch to Day mode' : 'Switch to Night mode'
-            }
-          >
-            {theme === 'dark' ? (
-              <Sun className="h-3.5 w-3.5" />
-            ) : (
-              <Moon className="h-3.5 w-3.5" />
-            )}
-          </button>
-        </div>
-      </header>
-
-      <main className="flex flex-1 items-center justify-center p-6">
-        <section className="w-full max-w-md rounded border border-border bg-surface p-6">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            InkPane
-          </p>
-          <h1 className="mt-1.5 text-base font-medium text-ink">
-            Frontend shell initialized
-          </h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">
-            Dual-pane reader, formula-safe translation view, and whiteboard
-            workspace will mount here in upcoming phases.
-          </p>
-        </section>
-      </main>
+        </main>
+      ) : isLoadingPaper && !paperContent ? (
+        <main className="flex flex-1 items-center justify-center p-6">
+          <div className="flex items-center gap-2 text-xs text-muted">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>正在加载论文工作区…</span>
+          </div>
+        </main>
+      ) : (
+        <SplitLayout glossarySearchRef={glossarySearchRef} />
+      )}
     </div>
   );
 }
