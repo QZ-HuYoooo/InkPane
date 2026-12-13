@@ -146,28 +146,57 @@ export function buildImageSnippetElement(
   );
 }
 
+function wrapSnippetText(text: string, maxCols = 38): string {
+  const outLines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    if (!paragraph.trim()) {
+      outLines.push('');
+      continue;
+    }
+    let current = '';
+    let cols = 0;
+    for (const ch of paragraph) {
+      const charWidth = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/.test(ch) ? 2 : 1;
+      if (cols + charWidth > maxCols && current.length > 0) {
+        if (ch === ' ') {
+          outLines.push(current.trimEnd());
+          current = '';
+          cols = 0;
+          continue;
+        }
+        const lastSpace = current.lastIndexOf(' ');
+        if (charWidth === 1 && lastSpace > Math.floor(current.length * 0.45)) {
+          outLines.push(current.slice(0, lastSpace).trimEnd());
+          const tail = current.slice(lastSpace + 1) + ch;
+          current = tail;
+          cols = tail.length;
+          continue;
+        }
+        outLines.push(current.trimEnd());
+        current = ch;
+        cols = charWidth;
+      } else {
+        current += ch;
+        cols += charWidth;
+      }
+    }
+    if (current) outLines.push(current.trimEnd());
+  }
+  return outLines.join('\n');
+}
+
 export function buildSnippetElements(
   snippets: BoardSnippet[],
   slotOffset: number,
-  theme: ThemeMode,
+  _theme: ThemeMode,
 ): OrderedExcalidrawElement[] {
   const created: OrderedExcalidrawElement[] = [];
-  const strokeColor = theme === 'dark' ? '#4F6DF5' : '#111827';
-  const backgroundColor = theme === 'dark' ? '#1A1C20' : '#F7F7F8';
-  const textColor = theme === 'dark' ? '#E6E8EC' : '#111827';
 
   snippets.forEach((snippet, index) => {
     const slot = slotOffset + index;
     const { x, y } = computeSlotPosition(slot);
 
-    const body = formatSnippetText(snippet.text);
-    const cardText = body;
-    const approxLines = Math.max(
-      2,
-      Math.ceil(cardText.length / 28) + (cardText.match(/\n/g)?.length ?? 0),
-    );
-    const height = Math.max(88, Math.min(260, approxLines * 20 + 28));
-
+    const text = wrapSnippetText(formatSnippetText(snippet.text));
     const anchorData: AnchorCustomData = {
       paperId: snippet.paperId,
       blockId: snippet.blockId,
@@ -176,25 +205,14 @@ export function buildSnippetElements(
 
     const generated = convertToExcalidrawElements([
       {
-        type: 'rectangle',
+        type: 'text',
         x,
         y,
-        width: 300,
-        height,
-        strokeColor,
-        backgroundColor,
-        fillStyle: 'solid',
-        strokeWidth: 1,
-        roughness: 0,
-        roundness: { type: 3 },
+        text,
+        fontSize: 16,
+        strokeColor: '#1e1e1e',
+        textAlign: 'left',
         customData: anchorData,
-        label: {
-          text: cardText,
-          fontSize: 14,
-          strokeColor: textColor,
-          textAlign: 'left',
-          verticalAlign: 'top',
-        },
       },
     ]);
 
