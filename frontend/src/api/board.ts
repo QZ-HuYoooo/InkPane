@@ -28,11 +28,13 @@ export async function fetchBoard(
 export async function saveBoard(
   paperId: string,
   payload: SaveBoardPayload,
+  options?: { keepalive?: boolean },
 ): Promise<BoardResponse> {
   const response = await fetch(`/api/board/${encodeURIComponent(paperId)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    keepalive: options?.keepalive,
   });
   if (!response.ok) {
     throw new Error(`Failed to save whiteboard (${response.status})`);

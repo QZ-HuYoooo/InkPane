@@ -35,6 +35,12 @@ export function Whiteboard() {
   const sceneInitializedRef = useRef(false);
   const lastSavedSigRef = useRef<string>('');
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{
+    paperId: string;
+    elements: ExcalidrawElement[];
+    appState: Record<string, unknown>;
+    files: Record<string, unknown>;
+  } | null>(null);
   const snippetSlotRef = useRef(0);
 
   const clearSaveTimer = useCallback(() => {
@@ -44,9 +50,21 @@ export function Whiteboard() {
     }
   }, []);
 
+  const flushPendingSave = useCallback(() => {
+    clearSaveTimer();
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    void saveBoard(
+      pending.paperId,
+      { elements: pending.elements, app_state: pending.appState, files: pending.files },
+      { keepalive: true },
+    ).catch(() => { /* ignore unmount flush errors */ });
+  }, [clearSaveTimer]);
+
   // Load persisted whiteboard whenever the selected paper changes
   useEffect(() => {
-    clearSaveTimer();
+    flushPendingSave();
     loadedPaperIdRef.current = null;
     sceneInitializedRef.current = false;
     lastSavedSigRef.current = '';
@@ -82,9 +100,9 @@ export function Whiteboard() {
 
     return () => {
       controller.abort();
-      clearSaveTimer();
+      flushPendingSave();
     };
-  }, [selectedPaperId, reloadNonce, clearSaveTimer]);
+  }, [selectedPaperId, reloadNonce, flushPendingSave]);
 
   const scheduleSave = useCallback(
     (
@@ -99,9 +117,16 @@ export function Whiteboard() {
       const snapshotElements = elements.filter((el) => !el.isDeleted);
       const snapshotState = sanitizeAppState(appState);
       const snapshotFiles = pruneUnusedFiles(snapshotElements, files);
+      pendingSaveRef.current = {
+        paperId,
+        elements: snapshotElements,
+        appState: snapshotState,
+        files: snapshotFiles,
+      };
 
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
+        pendingSaveRef.current = null;
         void saveBoard(paperId, { elements: snapshotElements, app_state: snapshotState, files: snapshotFiles })
           .then(() => {
             if (loadedPaperIdRef.current !== paperId) return;
@@ -127,12 +152,14 @@ export function Whiteboard() {
       await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
       if (cancelled || loadedPaperIdRef.current !== selectedPaperId) return;
 
+      const initialLive = excalidrawAPI.getSceneElements();
+      if (initialLive.length === 0) snippetSlotRef.current = 0;
+
       const { elements: added, files: newFiles } = await resolveBoardSnippets(matching, snippetSlotRef.current, theme);
       if (cancelled || loadedPaperIdRef.current !== selectedPaperId) return;
 
-      const liveElements = excalidrawAPI.getSceneElements();
-      const baseElements =
-        liveElements.length > 0 ? liveElements : (loadedBoard.elements as unknown as readonly ExcalidrawElement[]);
+      // Always read the live scene (never fall back to stale loadedBoard.elements)
+      const baseElements = excalidrawAPI.getSceneElements();
       snippetSlotRef.current += matching.length;
       const nextElements = [...baseElements, ...added];
 
@@ -153,7 +180,7 @@ export function Whiteboard() {
     return () => { cancelled = true; };
   }, [excalidrawAPI, selectedPaperId, loadedBoard, pendingBoardSnippets, theme, clearBoardSnippets, scheduleSave]);
 
-  // Re-tint monochrome equation/table images & math SVGs when theme or board loads
+  // Upgrade legacy equation/table PNGs & math SVGs when board loads
   useEffect(() => {
     if (!excalidrawAPI || !selectedPaperId || !loadedBoard || loadedBoard.paper_id !== selectedPaperId) return;
     let cancelled = false;
@@ -168,8 +195,12 @@ export function Whiteboard() {
         excalidrawAPI.getAppState().viewBackgroundColor?.toLowerCase() === '#121316';
       if (!res && !needsBgFix) return;
       if (res) excalidrawAPI.addFiles(res.files);
+      const updatedById = new Map((res?.elements ?? []).map((el) => [el.id, el]));
+      const mergedElements = res
+        ? excalidrawAPI.getSceneElements().map((live) => updatedById.get(live.id) ?? live)
+        : undefined;
       excalidrawAPI.updateScene({
-        ...(res ? { elements: res.elements } : {}),
+        ...(mergedElements ? { elements: mergedElements } : {}),
         ...(needsBgFix ? { appState: { viewBackgroundColor: '#FFFFFF' } } : {}),
       });
     })();
