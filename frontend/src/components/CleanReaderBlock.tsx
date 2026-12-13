@@ -9,9 +9,11 @@ const REMARK_PLUGINS = [remarkMath, remarkGfm];
 const REHYPE_PLUGINS = [rehypeKatex];
 
 function formatEquationMarkdown(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('$$') && trimmed.endsWith('$$')) return trimmed;
-  return `$$\n${trimmed}\n$$`;
+  let inner = raw.trim();
+  if (inner.startsWith('$$') && inner.endsWith('$$') && inner.length > 4) {
+    inner = inner.slice(2, -2).trim();
+  }
+  return `$$\n${inner}\n$$`;
 }
 
 function getHeadingClass(text: string, isFirstBlock: boolean): string {
@@ -189,11 +191,11 @@ export function CleanReaderBlock({
         <div className="relative my-1 overflow-x-auto text-center">
           <div className="mb-1 flex justify-end">{renderWhiteboardButton()}</div>
           {block.image_path ? (
-            <div className="flex justify-center rounded border border-border/70 bg-canvas px-4 py-3">
+            <div className="flex justify-center px-2 py-2">
               <img
                 src={block.image_path}
                 alt={block.raw_text || 'Equation'}
-                className="max-h-[260px] max-w-full object-contain dark:invert dark:hue-rotate-180"
+                className="max-h-[260px] max-w-full object-contain mix-blend-multiply dark:invert dark:hue-rotate-180 dark:mix-blend-screen dark:opacity-90"
               />
             </div>
           ) : (
@@ -217,7 +219,13 @@ export function CleanReaderBlock({
             </div>
           )}
           <figcaption className="mt-2 text-center text-xs leading-relaxed text-muted">
-            {block.raw_text}
+            <ReactMarkdown
+              remarkPlugins={REMARK_PLUGINS}
+              rehypePlugins={REHYPE_PLUGINS}
+              components={headingComponents}
+            >
+              {block.raw_text}
+            </ReactMarkdown>
           </figcaption>
         </figure>
       )}
@@ -231,12 +239,18 @@ export function CleanReaderBlock({
                 <img
                   src={block.image_path}
                   alt={block.raw_text || 'Table'}
-                  className="max-h-[480px] max-w-full object-contain dark:invert dark:hue-rotate-180"
+                  className="max-h-[480px] max-w-full object-contain mix-blend-multiply dark:invert dark:hue-rotate-180 dark:mix-blend-screen dark:opacity-90"
                 />
               </div>
               {block.raw_text && (
                 <figcaption className="mt-2 text-center text-xs leading-relaxed text-muted">
-                  {block.raw_text}
+                  <ReactMarkdown
+                    remarkPlugins={REMARK_PLUGINS}
+                    rehypePlugins={REHYPE_PLUGINS}
+                    components={headingComponents}
+                  >
+                    {block.raw_text}
+                  </ReactMarkdown>
                 </figcaption>
               )}
             </figure>
