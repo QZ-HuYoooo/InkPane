@@ -57,6 +57,9 @@ interface ReaderState {
   paperContent: PaperContent | null;
   isLoadingPaper: boolean;
   paperError: string | null;
+  translatingBlocks: Record<string, boolean>;
+  translationErrors: Record<string, string>;
+  llmUnconfigured: boolean;
 
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
@@ -84,6 +87,10 @@ interface ReaderState {
   setPaperContent: (content: PaperContent | null) => void;
   setPaperLoading: (loading: boolean) => void;
   setPaperError: (error: string | null) => void;
+  setBlockTranslation: (blockId: string, translatedText: string) => void;
+  setBlockTranslating: (blockId: string, loading: boolean) => void;
+  setBlockTranslationError: (blockId: string, error: string | null) => void;
+  setLlmUnconfigured: (unconfigured: boolean) => void;
 }
 
 export const useReaderStore = create<ReaderState>((set) => ({
@@ -104,6 +111,9 @@ export const useReaderStore = create<ReaderState>((set) => ({
   paperContent: null,
   isLoadingPaper: false,
   paperError: null,
+  translatingBlocks: {},
+  translationErrors: {},
+  llmUnconfigured: false,
 
   setTheme: (theme) => {
     syncThemeToDom(theme);
@@ -175,8 +185,70 @@ export const useReaderStore = create<ReaderState>((set) => ({
       currentPage: 1,
       activeBlockId: paperContent?.blocks[0]?.block_id ?? null,
       syncSource: null,
+      translatingBlocks: {},
+      translationErrors: {},
+      llmUnconfigured: false,
     }),
 
   setPaperLoading: (isLoadingPaper) => set({ isLoadingPaper }),
   setPaperError: (paperError) => set({ paperError }),
+
+  setBlockTranslation: (blockId, translatedText) =>
+    set((state) => {
+      const nextTranslating = { ...state.translatingBlocks };
+      delete nextTranslating[blockId];
+      const nextErrors = { ...state.translationErrors };
+      delete nextErrors[blockId];
+      if (!state.paperContent) {
+        return {
+          translatingBlocks: nextTranslating,
+          translationErrors: nextErrors,
+        };
+      }
+      return {
+        paperContent: {
+          ...state.paperContent,
+          translations: {
+            ...state.paperContent.translations,
+            [blockId]: translatedText,
+          },
+        },
+        translatingBlocks: nextTranslating,
+        translationErrors: nextErrors,
+      };
+    }),
+
+  setBlockTranslating: (blockId, loading) =>
+    set((state) => {
+      const nextTranslating = { ...state.translatingBlocks };
+      const nextErrors = { ...state.translationErrors };
+      if (loading) {
+        nextTranslating[blockId] = true;
+        delete nextErrors[blockId];
+      } else {
+        delete nextTranslating[blockId];
+      }
+      return {
+        translatingBlocks: nextTranslating,
+        translationErrors: nextErrors,
+      };
+    }),
+
+  setBlockTranslationError: (blockId, error) =>
+    set((state) => {
+      const nextTranslating = { ...state.translatingBlocks };
+      delete nextTranslating[blockId];
+      const nextErrors = { ...state.translationErrors };
+      if (error) {
+        nextErrors[blockId] = error;
+      } else {
+        delete nextErrors[blockId];
+      }
+      return {
+        translatingBlocks: nextTranslating,
+        translationErrors: nextErrors,
+      };
+    }),
+
+  setLlmUnconfigured: (llmUnconfigured) => set({ llmUnconfigured }),
 }));

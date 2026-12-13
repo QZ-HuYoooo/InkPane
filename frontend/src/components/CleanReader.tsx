@@ -1,34 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
-import remarkMath from 'remark-math';
-import remarkGfm from 'remark-gfm';
-import rehypeKatex from 'rehype-katex';
+import { X } from 'lucide-react';
+import type { Components } from 'react-markdown';
 import 'katex/dist/katex.min.css';
+import { useLazyTranslation } from '../hooks/useLazyTranslation';
 import { useReaderStore } from '../store/useReaderStore';
 import type { Block, GlossaryItem } from '../types/paper';
+import { CleanReaderBlock } from './CleanReaderBlock';
 import { useGlossaryHighlighter } from './GlossaryTooltip';
-
-const REMARK_PLUGINS = [remarkMath, remarkGfm];
-const REHYPE_PLUGINS = [rehypeKatex];
-
-function formatEquationMarkdown(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('$$') && trimmed.endsWith('$$')) {
-    return trimmed;
-  }
-  return `$$\n${trimmed}\n$$`;
-}
-
-function getHeadingClass(text: string, isFirstBlock: boolean): string {
-  const clean = text.trim().replace(/^#+\s*/, '');
-  if (isFirstBlock && !/^\d+\./.test(clean)) {
-    return 'text-2xl font-semibold tracking-tight text-ink leading-snug';
-  }
-  if (/^\d+\.\d+/.test(clean)) {
-    return 'text-base font-semibold tracking-tight text-ink leading-snug mt-2';
-  }
-  return 'text-xl font-semibold tracking-tight text-ink leading-snug mt-3';
-}
 
 export function CleanReader() {
   const paperContent = useReaderStore((s) => s.paperContent);
@@ -36,15 +14,31 @@ export function CleanReader() {
   const syncSource = useReaderStore((s) => s.syncSource);
   const syncNonce = useReaderStore((s) => s.syncNonce);
   const zoom = useReaderStore((s) => s.zoom);
+  const translatingBlocks = useReaderStore((s) => s.translatingBlocks);
+  const translationErrors = useReaderStore((s) => s.translationErrors);
+  const llmUnconfigured = useReaderStore((s) => s.llmUnconfigured);
   const selectBlock = useReaderStore((s) => s.selectBlock);
   const setCurrentPage = useReaderStore((s) => s.setCurrentPage);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const suppressObserverUntilRef = useRef<number>(0);
   const [peekOriginals, setPeekOriginals] = useState<Record<string, boolean>>({});
+  const [dismissedLlmNotice, setDismissedLlmNotice] = useState(false);
+
+  const { requestTranslate } = useLazyTranslation(
+    containerRef,
+    paperContent?.paper_id ?? null,
+    paperContent?.blocks ?? [],
+  );
 
   useEffect(() => {
     setPeekOriginals({});
+    setDismissedLlmNotice(false);
   }, [paperContent?.paper_id]);
+
+  useEffect(() => {
+    if (llmUnconfigured) setDismissedLlmNotice(false);
+  }, [llmUnconfigured]);
 
   const handleGlossaryJump = useCallback(
     (item: GlossaryItem) => {
@@ -108,13 +102,9 @@ export function CleanReader() {
   );
 
   const headingComponents = useMemo<Components>(
-    () => ({
-      p: ({ children }) => <>{highlightGlossary(children)}</>,
-    }),
+    () => ({ p: ({ children }) => <>{highlightGlossary(children)}</> }),
     [highlightGlossary],
   );
-
-  const suppressObserverUntilRef = useRef<number>(0);
 
   // Sync scroll when another pane or glossary triggers a block jump
   useEffect(() => {
@@ -157,6 +147,18 @@ export function CleanReader() {
     return () => observer.disconnect();
   }, [paperContent, setCurrentPage]);
 
+  const handleBlockClick = useCallback(
+    (block: Block) => {
+      if (window.getSelection()?.toString().trim()) return;
+      selectBlock(block.block_id, 'translation', block.page);
+    },
+    [selectBlock],
+  );
+
+  const togglePeek = useCallback((blockId: string) => {
+    setPeekOriginals((prev) => ({ ...prev, [blockId]: !prev[blockId] }));
+  }, []);
+
   if (!paperContent) {
     return (
       <div className="flex h-full items-center justify-center bg-canvas text-xs text-muted">
@@ -167,113 +169,60 @@ export function CleanReader() {
 
   const fontSizePx = Math.round(15 * Math.max(0.8, Math.min(1.4, zoom / 100)));
 
-  const handleBlockClick = (block: Block) => {
-    if (window.getSelection()?.toString().trim()) return;
-    selectBlock(block.block_id, 'translation', block.page);
-  };
-
-  const togglePeek = (blockId: string) =>
-    setPeekOriginals((prev) => ({ ...prev, [blockId]: !prev[blockId] }));
-
   return (
     <div
       ref={containerRef}
       className="inkpane-scroll relative h-full overflow-y-auto bg-canvas"
     >
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-canvas px-6 py-1.5">
-        <span className="text-[11px] font-medium tracking-wide text-muted">
-          Clean Translation / 译文
-        </span>
-        <span className="text-[11px] tabular-nums text-muted">
-          {paperContent.blocks.length} blocks
-        </span>
+      <div className="sticky top-0 z-10 border-b border-border bg-canvas">
+        <div className="flex items-center justify-between px-6 py-1.5">
+          <span className="text-[11px] font-medium tracking-wide text-muted">
+            Clean Translation / 译文
+          </span>
+          <span className="text-[11px] tabular-nums text-muted">
+            {paperContent.blocks.length} blocks
+          </span>
+        </div>
+        {llmUnconfigured && !dismissedLlmNotice && (
+          <div className="flex items-center justify-between gap-2 border-t border-border bg-surface px-6 py-1 text-[11px] text-muted">
+            <span className="truncate">
+              未配置 LLM_API_KEY，当前显示原文；在 .env 中配置后可点击重试翻译
+            </span>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => setDismissedLlmNotice(true)}
+              className="shrink-0 rounded p-0.5 text-muted hover:text-ink"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
       </div>
 
       <article
         className="mx-auto max-w-[720px] space-y-4 px-8 py-8"
         style={{ fontSize: `${fontSizePx}px` }}
       >
-        {paperContent.blocks.map((block, index) => {
-          const isActive = activeBlockId === block.block_id;
-          const translated = paperContent.translations[block.block_id];
-          const hasTranslation = Boolean(translated && translated.trim().length > 0);
-          const isPeeking = Boolean(peekOriginals[block.block_id]);
-
-          return (
-            <section
-              key={block.block_id}
-              data-block-id={block.block_id}
-              data-page={block.page}
-              onClick={() => handleBlockClick(block)}
-              className={`group relative cursor-pointer rounded-r border-l-2 py-2 pl-4 pr-3 transition-colors ${
-                isActive
-                  ? 'border-accent bg-accent-tint'
-                  : 'border-transparent hover:border-border'
-              }`}
-            >
-              {block.type === 'heading' && (
-                <div className={getHeadingClass(translated ?? block.raw_text, index === 0)}>
-                  <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={headingComponents}>
-                    {(translated ?? block.raw_text).replace(/^#+\s*/, '')}
-                  </ReactMarkdown>
-                </div>
-              )}
-
-              {block.type === 'text' && (
-                <div>
-                  <div className="mb-1 flex justify-end">
-                    {hasTranslation ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          togglePeek(block.block_id);
-                        }}
-                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted opacity-0 transition-opacity hover:text-ink group-hover:opacity-100 focus:opacity-100"
-                      >
-                        {isPeeking ? '译文' : '原文'}
-                      </button>
-                    ) : (
-                      <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted">
-                        原文
-                      </span>
-                    )}
-                  </div>
-                  <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={proseComponents}>
-                    {hasTranslation && !isPeeking ? translated : block.raw_text}
-                  </ReactMarkdown>
-                </div>
-              )}
-
-              {block.type === 'equation' && (
-                <div className="my-1 overflow-x-auto text-center">
-                  <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS}>
-                    {formatEquationMarkdown(block.raw_text)}
-                  </ReactMarkdown>
-                </div>
-              )}
-
-              {block.type === 'figure' && (
-                <figure className="my-1">
-                  {block.image_path && (
-                    <div className="flex justify-center rounded border border-border bg-surface p-3">
-                      <img src={block.image_path} alt={block.raw_text} className="max-h-[420px] max-w-full object-contain" />
-                    </div>
-                  )}
-                  <figcaption className="mt-2 text-center text-xs leading-relaxed text-muted">
-                    {block.raw_text}
-                  </figcaption>
-                </figure>
-              )}
-
-              {block.type === 'table' && (
-                <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={tableComponents}>
-                  {block.raw_text}
-                </ReactMarkdown>
-              )}
-            </section>
-          );
-        })}
+        {paperContent.blocks.map((block, index) => (
+          <CleanReaderBlock
+            key={block.block_id}
+            block={block}
+            isFirstBlock={index === 0}
+            isActive={activeBlockId === block.block_id}
+            translated={paperContent.translations[block.block_id]}
+            isPeeking={Boolean(peekOriginals[block.block_id])}
+            isTranslating={Boolean(translatingBlocks[block.block_id])}
+            blockError={translationErrors[block.block_id]}
+            llmUnconfigured={llmUnconfigured}
+            headingComponents={headingComponents}
+            proseComponents={proseComponents}
+            tableComponents={tableComponents}
+            onSelect={handleBlockClick}
+            onTogglePeek={togglePeek}
+            onRequestTranslate={requestTranslate}
+          />
+        ))}
       </article>
     </div>
   );
