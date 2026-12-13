@@ -84,7 +84,11 @@ export function renderRichMathToBinaryFile(
   const html = renderRichMathHtml(rawText.trim(), isEquationBlock);
   const fontSize = isEquationBlock ? 20 : 16;
   const maxWidth = isEquationBlock ? 640 : 480;
-  const textColor = theme === 'dark' ? '#E6E8EC' : '#111827';
+  // Excalidraw applies `filter: invert(93%) hue-rotate(180deg)` to the entire
+  // dark-mode canvas, so canonical `#000000` renders pure black in Day mode
+  // and crisp `#EDEDED` off-white in Night mode automatically.
+  const textColor = '#000000';
+  void theme;
   const fontFamily =
     "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif";
 

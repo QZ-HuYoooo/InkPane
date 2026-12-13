@@ -225,7 +225,7 @@ export function buildSnippetElements(
         y,
         text,
         fontSize: 16,
-        strokeColor: '#1e1e1e',
+        strokeColor: '#000000',
         textAlign: 'left',
         customData: anchorData,
       },

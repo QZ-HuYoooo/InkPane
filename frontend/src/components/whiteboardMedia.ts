@@ -83,7 +83,11 @@ export function tintMonochromeImage(dataURL: string, theme: ThemeMode): Promise<
       ctx.drawImage(img, 0, 0, w, h);
       const imageData = ctx.getImageData(0, 0, w, h);
       const { data } = imageData;
-      const [tr, tg, tb] = theme === 'dark' ? [230, 232, 236] : [17, 24, 39];
+      // Excalidraw inverts the dark-mode canvas via CSS filter, so canonical
+      // black ink on a transparent background renders pure black in Day mode
+      // and crisp `#EDEDED` off-white in Night mode automatically.
+      void theme;
+      const [tr, tg, tb] = [0, 0, 0];
       for (let i = 0; i < data.length; i += 4) {
         const a = data[i + 3];
         const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
