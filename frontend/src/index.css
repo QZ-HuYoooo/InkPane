@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #FFFFFF;
+  --bg-surface: #F7F7F8;
+  --border-hairline: #E5E7EB;
+  --text-primary: #111827;
+  --text-secondary: #6B7280;
+  --accent: #111827;
+  --accent-fg: #FFFFFF;
+  --accent-tint: rgba(17, 24, 39, 0.07);
+}
+
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #121316;
+  --bg-surface: #1A1C20;
+  --border-hairline: #2A2D35;
+  --text-primary: #E6E8EC;
+  --text-secondary: #8B929E;
+  --accent: #4F6DF5;
+  --accent-fg: #FFFFFF;
+  --accent-tint: rgba(79, 109, 245, 0.18);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family:
+      'Inter',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Microsoft YaHei',
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Low-glare Night mode filter for PDF pages */
+.dark .pdf-dark-filter {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.92) brightness(0.96);
+}
+
+/* Crisp KaTeX display math spacing & theme alignment */
+.katex-display {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+.katex {
+  color: var(--text-primary);
+  font-size: 1.04em;
+}
+
+/* Subtle custom scrollbars matching Swiss minimalist surface */
+.inkpane-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.inkpane-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.inkpane-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-hairline);
+  border-radius: 9999px;
+}
