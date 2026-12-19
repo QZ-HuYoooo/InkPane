@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.services.mock_seed import MOCK_PAPER_ID
+from backend.tests.conftest import SAMPLE_PAPER_ID, seed_sample_paper
 
 
 def _make_fake_completion(content: str) -> SimpleNamespace:
@@ -53,11 +53,12 @@ def _create_temp_ecdict(db_path: Path) -> None:
 def test_translate_block_cache_hit_and_skip_non_prose(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LLM_API_KEY", "")
+    seed_sample_paper(tmp_path)
 
     with TestClient(app) as client:
         cached_resp = client.post(
             "/api/translate/block",
-            json={"paper_id": MOCK_PAPER_ID, "block_id": "p1_b2"},
+            json={"paper_id": SAMPLE_PAPER_ID, "block_id": "p1_b2"},
         )
         assert cached_resp.status_code == 200
         body = cached_resp.json()
@@ -69,7 +70,7 @@ def test_translate_block_cache_hit_and_skip_non_prose(tmp_path, monkeypatch) -> 
         for block_id in ("p1_b4", "p2_b4", "p3_b3"):
             skip_resp = client.post(
                 "/api/translate/block",
-                json={"paper_id": MOCK_PAPER_ID, "block_id": block_id},
+                json={"paper_id": SAMPLE_PAPER_ID, "block_id": block_id},
             )
             assert skip_resp.status_code == 200
             skip_body = skip_resp.json()
@@ -80,11 +81,12 @@ def test_translate_block_cache_hit_and_skip_non_prose(tmp_path, monkeypatch) -> 
 def test_translate_block_unconfigured_llm_returns_503(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LLM_API_KEY", "")
+    seed_sample_paper(tmp_path)
 
     with TestClient(app) as client:
         resp = client.post(
             "/api/translate/block",
-            json={"paper_id": MOCK_PAPER_ID, "block_id": "p1_b3"},
+            json={"paper_id": SAMPLE_PAPER_ID, "block_id": "p1_b3"},
         )
         assert resp.status_code == 503
         assert resp.json()["detail"]["code"] == "llm_not_configured"
@@ -95,6 +97,7 @@ def test_translate_block_formula_safe_llm_and_caches_result(
 ) -> None:
     monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LLM_API_KEY", "sk-test-key")
+    seed_sample_paper(tmp_path)
 
     captured_messages: list[dict[str, str]] = []
 
@@ -115,7 +118,7 @@ def test_translate_block_formula_safe_llm_and_caches_result(
     with TestClient(app) as client:
         first = client.post(
             "/api/translate/block",
-            json={"paper_id": MOCK_PAPER_ID, "block_id": "p1_b3"},
+            json={"paper_id": SAMPLE_PAPER_ID, "block_id": "p1_b3"},
         )
         assert first.status_code == 200
         first_body = first.json()
@@ -131,7 +134,7 @@ def test_translate_block_formula_safe_llm_and_caches_result(
         # Second call hits SQLite cache without invoking LLM again.
         second = client.post(
             "/api/translate/block",
-            json={"paper_id": MOCK_PAPER_ID, "block_id": "p1_b3"},
+            json={"paper_id": SAMPLE_PAPER_ID, "block_id": "p1_b3"},
         )
         assert second.status_code == 200
         assert second.json()["cached"] is True

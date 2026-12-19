@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -16,15 +15,12 @@ from backend.routers.board import router as board_router
 from backend.routers.papers import router as papers_router
 from backend.routers.settings import router as settings_router
 from backend.routers.translate import router as translate_router
-from backend.services.mock_seed import ensure_mock_paper
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize local runtime directories, SQLite schema, and optional mock paper."""
+    """Initialize local runtime directories and SQLite schema."""
     init_db()
-    if os.getenv("INKPANE_SEED_MOCK", "1") != "0":
-        ensure_mock_paper()
     yield
 
 

@@ -16,7 +16,6 @@ A local-first, open-source academic paper reader designed for reading STEM PDFs 
 - **Backend (`backend/`)**: Python 3.10+, FastAPI, Uvicorn, SQLite (`data/app.db`), OpenAI Python SDK, pluggable PDF parser adapters (`MinerU` / `Marker` / built-in `pypdf`).
 - **Frontend (`frontend/`)**: React 18, TypeScript, Vite, Tailwind CSS (`darkMode: 'class'`), Zustand, `react-resizable-panels`, `react-pdf`, KaTeX (`remark-math` + `rehype-katex`), `@excalidraw/excalidraw`.
 - **Single Source of Truth**: Each paper stores `data/papers/{paper_id}/blocks.json` shared across PDF Original, Clean Translation, and Whiteboard views.
-- **Docs (`docs/`)**: See [SPEC.md](docs/SPEC.md), [UI_GUIDE.md](docs/UI_GUIDE.md), and [PLAN.md](docs/PLAN.md).
 
 ## Quick Start
 

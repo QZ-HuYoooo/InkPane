@@ -5,6 +5,10 @@
 *.sqlite
 *.sqlite3
 
+# Local documentation, UI mockups & agent guidelines (NEVER commit)
+/docs/
+/AGENTS.md
+
 # Environment & secrets
 .env
 .env.local

@@ -11,21 +11,23 @@ from fastapi.testclient import TestClient
 from backend.db import get_board, init_db, upsert_board
 from backend.main import app
 from backend.schemas import BoardResponse
-from backend.services.mock_seed import MOCK_PAPER_ID
+from backend.tests.conftest import SAMPLE_PAPER_ID, seed_sample_paper
 
 
 def test_get_empty_board_returns_default_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path / "data"))
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("INKPANE_DATA_DIR", str(data_dir))
+    seed_sample_paper(data_dir)
 
     with TestClient(app) as client:
-        response = client.get(f"/api/board/{MOCK_PAPER_ID}")
+        response = client.get(f"/api/board/{SAMPLE_PAPER_ID}")
 
     assert response.status_code == 200
     board = BoardResponse.model_validate(response.json())
-    assert board.paper_id == MOCK_PAPER_ID
+    assert board.paper_id == SAMPLE_PAPER_ID
     assert board.elements == []
     assert board.app_state == {}
     assert board.files == {}
@@ -36,7 +38,9 @@ def test_put_and_get_board_round_trip(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("INKPANE_DATA_DIR", str(tmp_path / "data"))
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("INKPANE_DATA_DIR", str(data_dir))
+    seed_sample_paper(data_dir)
 
     payload = {
         "elements": [
@@ -72,16 +76,16 @@ def test_put_and_get_board_round_trip(
     }
 
     with TestClient(app) as client:
-        put_resp = client.put(f"/api/board/{MOCK_PAPER_ID}", json=payload)
+        put_resp = client.put(f"/api/board/{SAMPLE_PAPER_ID}", json=payload)
         assert put_resp.status_code == 200
         saved = BoardResponse.model_validate(put_resp.json())
-        assert saved.paper_id == MOCK_PAPER_ID
+        assert saved.paper_id == SAMPLE_PAPER_ID
         assert saved.elements == payload["elements"]
         assert saved.app_state == payload["app_state"]
         assert saved.files == payload["files"]
         assert saved.updated_at is not None
 
-        get_resp = client.get(f"/api/board/{MOCK_PAPER_ID}")
+        get_resp = client.get(f"/api/board/{SAMPLE_PAPER_ID}")
         assert get_resp.status_code == 200
         loaded = BoardResponse.model_validate(get_resp.json())
         assert loaded == saved
@@ -90,7 +94,7 @@ def test_put_and_get_board_round_trip(
             "elements": [payload["elements"][0]],
             "app_state": {"viewBackgroundColor": "#0F1115"},
         }
-        put_resp_2 = client.put(f"/api/board/{MOCK_PAPER_ID}", json=updated_payload)
+        put_resp_2 = client.put(f"/api/board/{SAMPLE_PAPER_ID}", json=updated_payload)
         assert put_resp_2.status_code == 200
         saved_2 = BoardResponse.model_validate(put_resp_2.json())
         assert saved_2.elements == updated_payload["elements"]
