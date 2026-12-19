@@ -6,6 +6,7 @@ import {
   Moon,
   Plus,
   Search,
+  Settings,
   Sun,
   Upload,
   X,
@@ -28,6 +29,9 @@ export function TopHeader({ onFocusGlossarySearch }: TopHeaderProps) {
   const isGlossaryOpen = useReaderStore((state) => state.isGlossaryOpen);
   const toggleGlossary = useReaderStore((state) => state.toggleGlossary);
   const setGlossaryOpen = useReaderStore((state) => state.setGlossaryOpen);
+  const isSettingsOpen = useReaderStore((state) => state.isSettingsOpen);
+  const toggleSettings = useReaderStore((state) => state.toggleSettings);
+  const closeSettings = useReaderStore((state) => state.closeSettings);
   const papers = useReaderStore((state) => state.papers);
   const selectedPaperId = useReaderStore((state) => state.selectedPaperId);
   const setSelectedPaperId = useReaderStore((state) => state.setSelectedPaperId);
@@ -64,6 +68,7 @@ export function TopHeader({ onFocusGlossarySearch }: TopHeaderProps) {
   const metadataBadge = activePaper?.filename || activePaper?.status || null;
 
   const handleSearchClick = () => {
+    if (isSettingsOpen) closeSettings();
     setGlossaryOpen(true);
     if (onFocusGlossarySearch) {
       requestAnimationFrame(() => onFocusGlossarySearch());
@@ -74,7 +79,14 @@ export function TopHeader({ onFocusGlossarySearch }: TopHeaderProps) {
     <header className="flex h-11 shrink-0 select-none items-center justify-between gap-3 border-b border-border bg-surface px-3.5">
       {/* Left: Logo, Breadcrumb & Paper Switcher */}
       <div className="flex min-w-0 items-center gap-2">
-        <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            if (isSettingsOpen) closeSettings();
+          }}
+          title={isSettingsOpen ? '返回阅读工作区' : 'InkPane'}
+          className="flex shrink-0 items-center gap-2 rounded focus:outline-none"
+        >
           <span
             aria-hidden="true"
             className="flex h-6 w-6 items-center justify-center rounded border border-border bg-canvas text-xs font-semibold tracking-tight text-ink"
@@ -84,7 +96,7 @@ export function TopHeader({ onFocusGlossarySearch }: TopHeaderProps) {
           <span className="text-sm font-semibold tracking-tight text-ink">
             InkPane
           </span>
-        </div>
+        </button>
 
         <span aria-hidden="true" className="text-xs text-muted">
           /
@@ -225,6 +237,21 @@ export function TopHeader({ onFocusGlossarySearch }: TopHeaderProps) {
         >
           <BookOpen className="h-3.5 w-3.5" />
           <span>术语表 ({glossaryCount})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleSettings}
+          aria-pressed={isSettingsOpen}
+          title="翻译 API 设置"
+          aria-label="翻译 API 设置"
+          className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${
+            isSettingsOpen
+              ? 'border-accent bg-accent-tint text-ink'
+              : 'border-border bg-canvas text-muted hover:text-ink'
+          }`}
+        >
+          <Settings className="h-3.5 w-3.5" />
         </button>
 
         <button

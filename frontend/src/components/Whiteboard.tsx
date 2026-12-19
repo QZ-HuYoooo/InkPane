@@ -2,15 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
-import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { AlertCircle, ArrowUpLeft, Check, Loader2, RefreshCw } from 'lucide-react';
 import { fetchBoard, saveBoard, type BoardResponse } from '../api/board';
 import { useReaderStore } from '../store/useReaderStore';
+import { resolveBoardSnippets, syncBoardMediaTheme } from './whiteboardMedia';
 import {
-  buildSaveSignature,
-  buildSnippetElements,
-  extractAnchorFromSelection,
-  sanitizeAppState,
+  buildSaveSignature, extractAnchorFromSelection, pruneUnusedFiles, sanitizeAppState,
   type AnchorCustomData,
 } from './whiteboardUtils';
 
@@ -37,6 +35,12 @@ export function Whiteboard() {
   const sceneInitializedRef = useRef(false);
   const lastSavedSigRef = useRef<string>('');
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{
+    paperId: string;
+    elements: ExcalidrawElement[];
+    appState: Record<string, unknown>;
+    files: Record<string, unknown>;
+  } | null>(null);
   const snippetSlotRef = useRef(0);
 
   const clearSaveTimer = useCallback(() => {
@@ -46,9 +50,21 @@ export function Whiteboard() {
     }
   }, []);
 
+  const flushPendingSave = useCallback(() => {
+    clearSaveTimer();
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    void saveBoard(
+      pending.paperId,
+      { elements: pending.elements, app_state: pending.appState, files: pending.files },
+      { keepalive: true },
+    ).catch(() => { /* ignore unmount flush errors */ });
+  }, [clearSaveTimer]);
+
   // Load persisted whiteboard whenever the selected paper changes
   useEffect(() => {
-    clearSaveTimer();
+    flushPendingSave();
     loadedPaperIdRef.current = null;
     sceneInitializedRef.current = false;
     lastSavedSigRef.current = '';
@@ -84,25 +100,34 @@ export function Whiteboard() {
 
     return () => {
       controller.abort();
-      clearSaveTimer();
+      flushPendingSave();
     };
-  }, [selectedPaperId, reloadNonce, clearSaveTimer]);
+  }, [selectedPaperId, reloadNonce, flushPendingSave]);
 
   const scheduleSave = useCallback(
     (
       paperId: string,
       elements: readonly ExcalidrawElement[],
       appState: Record<string, unknown>,
+      files: BinaryFiles | undefined,
       signature: string,
     ) => {
       clearSaveTimer();
       setSaveStatus('saving');
       const snapshotElements = elements.filter((el) => !el.isDeleted);
       const snapshotState = sanitizeAppState(appState);
+      const snapshotFiles = pruneUnusedFiles(snapshotElements, files);
+      pendingSaveRef.current = {
+        paperId,
+        elements: snapshotElements,
+        appState: snapshotState,
+        files: snapshotFiles,
+      };
 
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
-        void saveBoard(paperId, { elements: snapshotElements, app_state: snapshotState })
+        pendingSaveRef.current = null;
+        void saveBoard(paperId, { elements: snapshotElements, app_state: snapshotState, files: snapshotFiles })
           .then(() => {
             if (loadedPaperIdRef.current !== paperId) return;
             lastSavedSigRef.current = signature;
@@ -118,55 +143,72 @@ export function Whiteboard() {
 
   // Consume queued "Send to Whiteboard" snippets for the active paper
   useEffect(() => {
-    if (
-      !excalidrawAPI ||
-      !selectedPaperId ||
-      !loadedBoard ||
-      loadedBoard.paper_id !== selectedPaperId
-    ) {
-      return;
-    }
+    if (!excalidrawAPI || !selectedPaperId || !loadedBoard || loadedBoard.paper_id !== selectedPaperId) return;
     const matching = pendingBoardSnippets.filter((s) => s.paperId === selectedPaperId);
     if (matching.length === 0) return;
 
-    const frameId = window.requestAnimationFrame(() => {
-      if (loadedPaperIdRef.current !== selectedPaperId) return;
-      const liveElements = excalidrawAPI.getSceneElements();
-      const baseElements =
-        liveElements.length > 0
-          ? liveElements
-          : (loadedBoard.elements as unknown as readonly ExcalidrawElement[]);
-      const added = buildSnippetElements(matching, snippetSlotRef.current, theme);
+    let cancelled = false;
+    void (async () => {
+      await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
+      if (cancelled || loadedPaperIdRef.current !== selectedPaperId) return;
+
+      const initialLive = excalidrawAPI.getSceneElements();
+      if (initialLive.length === 0) snippetSlotRef.current = 0;
+
+      const { elements: added, files: newFiles } = await resolveBoardSnippets(matching, snippetSlotRef.current, theme);
+      if (cancelled || loadedPaperIdRef.current !== selectedPaperId) return;
+
+      // Always read the live scene (never fall back to stale loadedBoard.elements)
+      const baseElements = excalidrawAPI.getSceneElements();
       snippetSlotRef.current += matching.length;
       const nextElements = [...baseElements, ...added];
 
+      if (newFiles.length > 0) excalidrawAPI.addFiles(newFiles);
       excalidrawAPI.updateScene({ elements: nextElements });
       excalidrawAPI.scrollToContent(added, { fitToViewport: false, animate: true });
       clearBoardSnippets(matching.map((s) => s.id));
 
       const currentAppState = excalidrawAPI.getAppState() as unknown as Record<string, unknown>;
+      const currentFiles = excalidrawAPI.getFiles();
       sceneInitializedRef.current = true;
       scheduleSave(
-        selectedPaperId,
-        nextElements,
-        currentAppState,
-        buildSaveSignature(nextElements, currentAppState),
+        selectedPaperId, nextElements, currentAppState, currentFiles,
+        buildSaveSignature(nextElements, currentAppState, currentFiles),
       );
-    });
+    })();
 
-    return () => window.cancelAnimationFrame(frameId);
-  }, [
-    excalidrawAPI,
-    selectedPaperId,
-    loadedBoard,
-    pendingBoardSnippets,
-    theme,
-    clearBoardSnippets,
-    scheduleSave,
-  ]);
+    return () => { cancelled = true; };
+  }, [excalidrawAPI, selectedPaperId, loadedBoard, pendingBoardSnippets, theme, clearBoardSnippets, scheduleSave]);
+
+  // Upgrade legacy equation/table PNGs & math SVGs when board loads
+  useEffect(() => {
+    if (!excalidrawAPI || !selectedPaperId || !loadedBoard || loadedBoard.paper_id !== selectedPaperId) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await syncBoardMediaTheme(
+        excalidrawAPI.getSceneElements(),
+        excalidrawAPI.getFiles(),
+        theme,
+      );
+      if (cancelled || loadedPaperIdRef.current !== selectedPaperId) return;
+      const needsBgFix =
+        excalidrawAPI.getAppState().viewBackgroundColor?.toLowerCase() === '#121316';
+      if (!res && !needsBgFix) return;
+      if (res) excalidrawAPI.addFiles(res.files);
+      const updatedById = new Map((res?.elements ?? []).map((el) => [el.id, el]));
+      const mergedElements = res
+        ? excalidrawAPI.getSceneElements().map((live) => updatedById.get(live.id) ?? live)
+        : undefined;
+      excalidrawAPI.updateScene({
+        ...(mergedElements ? { elements: mergedElements } : {}),
+        ...(needsBgFix ? { appState: { viewBackgroundColor: '#FFFFFF' } } : {}),
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [excalidrawAPI, loadedBoard, selectedPaperId, theme]);
 
   const handleSceneChange = useCallback(
-    (elements: readonly ExcalidrawElement[], appState: AppState) => {
+    (elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
       const anchor = extractAnchorFromSelection(elements, appState.selectedElementIds);
       setSelectedAnchor((prev) =>
         prev?.blockId === anchor?.blockId && prev?.page === anchor?.page && prev?.paperId === anchor?.paperId
@@ -178,14 +220,14 @@ export function Whiteboard() {
       if (!paperId || paperId !== selectedPaperId) return;
 
       const rawState = appState as unknown as Record<string, unknown>;
-      const sig = buildSaveSignature(elements, rawState);
+      const sig = buildSaveSignature(elements, rawState, files);
       if (!sceneInitializedRef.current) {
         sceneInitializedRef.current = true;
         lastSavedSigRef.current = sig;
         return;
       }
       if (sig !== lastSavedSigRef.current) {
-        scheduleSave(paperId, elements, rawState, sig);
+        scheduleSave(paperId, elements, rawState, files, sig);
       }
     },
     [selectedPaperId, scheduleSave],
@@ -195,16 +237,16 @@ export function Whiteboard() {
     if (!loadedBoard || loadedBoard.paper_id !== selectedPaperId) return undefined;
     const safeState = sanitizeAppState(loadedBoard.app_state);
     const viewBackgroundColor =
-      typeof safeState.viewBackgroundColor === 'string'
+      typeof safeState.viewBackgroundColor === 'string' &&
+      safeState.viewBackgroundColor.toLowerCase() !== '#121316'
         ? safeState.viewBackgroundColor
-        : theme === 'dark'
-          ? '#121316'
-          : '#FFFFFF';
+        : '#FFFFFF';
     return {
       elements: loadedBoard.elements as unknown as readonly ExcalidrawElement[],
       appState: { ...safeState, viewBackgroundColor },
+      files: (loadedBoard.files ?? {}) as BinaryFiles,
     };
-  }, [loadedBoard, selectedPaperId, theme]);
+  }, [loadedBoard, selectedPaperId]);
 
   const renderTopRightUI = useCallback(() => {
     if (saveStatus === 'idle') return null;

@@ -23,6 +23,7 @@ from backend.schemas import (
     WordLookupResponse,
 )
 from backend.services.dictionary import lookup_local_word
+from backend.services.word_cache import get_cached_word, upsert_cached_word
 from backend.services.translator import (
     LLMNotConfiguredError,
     LLMTranslationError,
@@ -34,7 +35,8 @@ from backend.services.translator import (
 router = APIRouter(prefix="/api/translate", tags=["translate"])
 
 SKIPPED_BLOCK_TYPES = frozenset({"equation", "figure", "table"})
-SINGLE_WORD_RE = re.compile(r"^[A-Za-z]+(?:[-'][A-Za-z]+)*$")
+SINGLE_WORD_RE = re.compile(r"^[A-Za-z]+(?:[-'’][A-Za-z]+)*$")
+_QUERY_STRIP_CHARS = " \t\n\r.,;:!?\"'“”‘’()[]{}<>"
 
 
 def _load_paper_glossary(paper_id: str) -> list[GlossaryItem]:
@@ -119,39 +121,64 @@ def translate_word(
     q: str = Query(..., min_length=1, max_length=300),
     context: str = Query("", max_length=500),
 ) -> WordLookupResponse:
-    """Look up a single word via local ECDICT/built-in dict, falling back to LLM."""
+    """Look up a word/phrase via local dicts, SQLite word_cache, then LLM fallback."""
     query = q.strip()
     if not query:
         raise HTTPException(status_code=400, detail="Query must not be empty")
 
-    is_single = bool(SINGLE_WORD_RE.fullmatch(query))
+    cleaned = query.strip(_QUERY_STRIP_CHARS)
+    lookup_term = cleaned or query
+    is_single = bool(SINGLE_WORD_RE.fullmatch(cleaned))
     cfg = get_settings()
 
-    if is_single:
-        local_hit = lookup_local_word(
-            query,
-            ecdict_path=cfg.ecdict_db_path,
-            builtin_path=cfg.builtin_dict_path,
+    # Step 1: Local dictionary first (ECDICT -> built-in) for both words and phrases.
+    local_hit = lookup_local_word(
+        lookup_term,
+        ecdict_path=cfg.ecdict_db_path,
+        builtin_path=cfg.builtin_dict_path,
+    )
+    if local_hit is not None:
+        entry, source = local_hit
+        return WordLookupResponse(
+            query=query,
+            is_single_word=is_single,
+            phonetic=entry.phonetic,
+            pos=entry.pos,
+            meaning=entry.meaning,
+            source=source,
         )
-        if local_hit is not None:
-            entry, source = local_hit
-            return WordLookupResponse(
-                query=query,
-                is_single_word=True,
-                phonetic=entry.phonetic,
-                pos=entry.pos,
-                meaning=entry.meaning,
-                source=source,
-            )
 
+    # Step 2: Local SQLite word_cache (0 LLM calls).
+    cache_key = " ".join(lookup_term.lower().split())
+    cached = get_cached_word(cache_key, cfg.db_path)
+    if cached is not None:
+        return WordLookupResponse(
+            query=query,
+            is_single_word=is_single,
+            phonetic=cached["phonetic"],
+            pos=cached["pos"],
+            meaning=cached["meaning"],
+            source="cache",
+        )
+
+    # Step 3: LLM fallback, persisted to word_cache on success.
     if is_llm_configured(cfg):
         try:
             llm_result = lookup_with_llm(query, context=context, settings=cfg)
+            pos = llm_result["pos"] or ("phrase" if not is_single else "")
+            upsert_cached_word(
+                cache_key,
+                query,
+                llm_result["phonetic"],
+                pos,
+                llm_result["meaning"],
+                cfg.db_path,
+            )
             return WordLookupResponse(
                 query=query,
                 is_single_word=is_single,
                 phonetic=llm_result["phonetic"],
-                pos=llm_result["pos"] or ("phrase" if not is_single else ""),
+                pos=pos,
                 meaning=llm_result["meaning"],
                 source="llm",
             )
@@ -178,7 +205,7 @@ def translate_word(
         query=query,
         is_single_word=is_single,
         pos="phrase" if not is_single else "",
-        meaning="未配置 LLM_API_KEY，请在 .env 中配置以启用语境短语翻译。",
+        meaning="未配置 LLM_API_KEY，请在设置页面或 .env 中配置翻译 API 以启用语境短语翻译。",
         source="fallback",
         note="llm_not_configured",
     )

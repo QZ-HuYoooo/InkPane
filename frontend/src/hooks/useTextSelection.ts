@@ -15,6 +15,33 @@ const MAX_CONTEXT_LEN = 280;
 const POPOVER_WIDTH = 300;
 const VIEWPORT_MARGIN = 12;
 
+function extractSelectionText(selection: Selection, range: Range): string {
+  const fragment = range.cloneContents();
+  const hasKatex = Boolean(
+    fragment.querySelector('.katex, .katex-mathml, annotation[encoding="application/x-tex"]'),
+  );
+  if (!hasKatex) {
+    return selection.toString().replace(/\s+/g, ' ').trim();
+  }
+
+  // Replace KaTeX rendered nodes with their clean original LaTeX source
+  const katexNodes = fragment.querySelectorAll('.katex-display, .katex');
+  katexNodes.forEach((node) => {
+    if (!node.isConnected && !fragment.contains(node)) return;
+    const isDisplay = node.classList.contains('katex-display');
+    const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim();
+    if (tex) {
+      const replacement = document.createTextNode(isDisplay ? `$$${tex}$$` : `$${tex}$`);
+      node.replaceWith(replacement);
+    }
+  });
+
+  // Remove any orphaned visual KaTeX spans if a partial formula was selected
+  fragment.querySelectorAll('.katex-html').forEach((el) => el.remove());
+
+  return (fragment.textContent ?? '').replace(/[ \t\r\n]+/g, ' ').trim();
+}
+
 function isIgnoredTarget(node: Node | null): boolean {
   const el = node instanceof Element ? node : node?.parentElement ?? null;
   return Boolean(
@@ -105,7 +132,7 @@ export function useTextSelection(
         return;
       }
 
-      const query = selection.toString().replace(/\s+/g, ' ').trim();
+      const query = extractSelectionText(selection, range);
       if (!query || query.length > MAX_QUERY_LEN) {
         clearAnchor();
         return;
